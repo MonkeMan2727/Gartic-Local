@@ -1016,329 +1016,6 @@
                         reliable: true,
                         metadata: { wifiFingerprint: joinerFp }
                     });
-                    listenForWifiJoiners();
-                } else if (typeof Peer !== 'undefined') {
-                    // External hosting (e.g., GitHub Pages) signaling with LAN-only ICE filter
-                    await createPeerJsHost(hostSubnets);
-                } else {
-                    throw new Error('Signaling service unavailable.');
-                }
-
-                setConnectingUI(false);
-                enterLobby();
-                showToast(`Room ${state.roomCode} ready! Share the 4-letter code with friends on your Wi-Fi.`, 'success');
-            } catch (err) {
-                console.error(err);
-                setConnectingUI(false);
-                showToast('Could not create room. Please check your connection and try again.', 'error');
-            }
-        }
-
-        function createPeerJsHost(hostSubnets) {
-            return new Promise((resolve, reject) => {
-                const peerId = `gartic-lan-wifi-${state.roomCode}`;
-                const peer = new Peer(peerId, {
-                    config: { iceServers: [] },
-                    sdpTransform: (sdp) => filterLocalWifiSdp({ type: 'offer', sdp }).sdp
-                });
-                peerInstance = peer;
-
-                peer.on('open', () => resolve());
-                peer.on('error', (err) => {
-                    if (err.type === 'unavailable-id') {
-                        state.roomCode = generateRoomCode();
-                        peer.destroy();
-                        createPeerJsHost(hostSubnets).then(resolve).catch(reject);
-                    } else {
-                        reject(err);
-                    }
-                });
-
-                peer.on('connection', (conn) => {
-                    conn.on('open', () => {
-                        const remoteSubnets = conn.metadata?.wifiSubnets || [];
-                        if (hostSubnets.length > 0 && remoteSubnets.length > 0) {
-                            const sharesWifiSubnet = remoteSubnets.some(sub => hostSubnets.includes(sub));
-                            if (!sharesWifiSubnet) {
-                                conn.send({ type: 'ERROR', message: 'Different Wi-Fi network detected! Connect to the same Wi-Fi as the host.' });
-                                setTimeout(() => conn.close(), 300);
-                                return;
-                            }
-                        }
-                    });
-
-                    conn.on('data', (data) => {
-                        if (data && data.type === 'JOIN_REQUEST' && data.player) {
-                            const joinerId = data.player.id;
-                            state.connections[joinerId] = {
-                                peer: joinerId,
-                                open: true,
-                                send: (payload) => { if (conn.open) conn.send(payload); },
-                                close: () => conn.close()
-                            };
-                            conn._garticPlayerId = joinerId;
-                        }
-                        handleHostIncomingData(conn._garticPlayerId || conn.peer, data);
-                    });
-
-                    conn.on('close', () => {
-                        if (conn._garticPlayerId) {
-                            handleHostPeerDisconnect(conn._garticPlayerId);
-                        }
-                    });
-                });
-            });
-        }
-
-        function listenForWifiJoiners() {
-            const joinersCol = collection(db, 'artifacts', appId, 'public', 'data', `gartic_joiners_${state.roomCode}`);
-            const handledJoiners = new Set();
-
-            const unsub = onSnapshot(joinersCol, (snapshot) => {
-                snapshot.docChanges().forEach(async (change) => {
-                    if (change.type === 'added') {
-                        const joinerId = change.doc.id;
-                        const data = change.doc.data();
-                        if (handledJoiners.has(joinerId) || !data.offer) return;
-                        handledJoiners.add(joinerId);
-
-                        try {
-                            const pc = new RTCPeerConnection({ iceServers: [] });
-                            pc.ondatachannel = (event) => {
-                                const channel = event.channel;
-                                channel.onopen = () => {
-                                    state.connections[joinerId] = {
-                                        peer: joinerId,
-                                        open: true,
-                                        send: (payload) => {
-                                            if (channel.readyState === 'open') {
-                                                channel.send(JSON.stringify(payload));
-                                            }
-                                        },
-                                        close: () => {
-                                            channel.close();
-                                            pc.close();
-                                        }
-                                    };
-                                };
-                                channel.onmessage = (msgEvent) => {
-                                    try {
-                                        const parsed = JSON.parse(msgEvent.data);
-                                        handleHostIncomingData(joinerId, parsed);
-                                    } catch (e) {
-                                        console.error('Bad message:', e);
-                                    }
-                                };
-                                channel.onclose = () => handleHostPeerDisconnect(joinerId);
-                            };
-
-                            await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
-                            const answer = await pc.createAnswer();
-                            await pc.setLocalDescription(answer);
-                            await gatherLocalCandidates(pc);
-
-                            const filteredAnswer = filterLocalWifiSdp(pc.localDescription);
-                            const joinerDocRef = doc(db, 'artifacts', appId, 'public', 'data', `gartic_joiners_${state.roomCode}`, joinerId);
-                            await updateDoc(joinerDocRef, { answer: filteredAnswer });
-                        } catch (err) {
-                            console.error('Failed to pair joiner:', err);
-                        }
-                    }
-                });
-            }, (err) => {
-                console.error('Signaling listener error:', err);
-            });
-
-            state.unsubSignaling.push(unsub);
-        }
-
-        // --- CLIENT: JOIN ROOM USING 4-LETTER CODE ---
-        async function joinRoom() {
-            const nameInput = document.getElementById('player-name').value.trim();
-            const roomCode = document.getElementById('room-code-input').value.trim().toUpperCase();
-
-            if (!nameInput) {
-                showToast('Please enter your nickname first!', 'warning');
-                return;
-            }
-            if (roomCode.length !== 4) {
-                showToast('Please enter the 4-letter Room Code!', 'warning');
-                return;
-            }
-
-            state.myName = nameInput;
-            state.isHost = false;
-            state.roomCode = roomCode;
-
-            setConnectingUI(true, `Finding Wi-Fi room ${roomCode}...`);
-
-            try {
-                const user = authReadyPromise ? await authReadyPromise : null;
-                if (!db || !user) {
-                    if (typeof Peer !== 'undefined') {
-                        await joinPeerJsRoom(roomCode);
-                        return;
-                    }
-                    throw new Error('Signaling service unavailable.');
-                }
-
-                // 1. Verify Room Exists
-                const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'gartic_rooms', roomCode);
-                const roomSnap = await getDoc(roomDocRef);
-
-                if (!roomSnap.exists()) {
-                    setConnectingUI(false);
-                    showToast(`Room "${roomCode}" not found! Check the 4-letter code.`, 'error');
-                    return;
-                }
-
-                const roomData = roomSnap.data();
-
-                // 2. Create Local-Only WebRTC Offer & Verify Same Wi-Fi Subnet
-                setConnectingUI(true, 'Establishing direct Wi-Fi P2P link...');
-                const pc = new RTCPeerConnection({ iceServers: [] });
-                const channel = pc.createDataChannel('gartic-wifi-p2p', { ordered: true });
-
-                const offer = await pc.createOffer();
-                await pc.setLocalDescription(offer);
-                await gatherLocalCandidates(pc);
-
-                const joinerSubnets = extractLocalSubnetPrefixes(pc.localDescription.sdp);
-                const hostSubnets = roomData.wifiSubnets || [];
-                if (hostSubnets.length > 0 && joinerSubnets.length > 0) {
-                    const sharesWifiSubnet = joinerSubnets.some(sub => hostSubnets.includes(sub));
-                    if (!sharesWifiSubnet) {
-                        pc.close();
-                        setConnectingUI(false);
-                        showToast('Different Wi-Fi network detected! Connect to the exact same Wi-Fi as the host.', 'error');
-                        return;
-                    }
-                }
-
-                const filteredOffer = filterLocalWifiSdp(pc.localDescription);
-                const joinerDocRef = doc(db, 'artifacts', appId, 'public', 'data', `gartic_joiners_${roomCode}`, state.myId);
-                await setDoc(joinerDocRef, {
-                    joinerId: state.myId,
-                    offer: filteredOffer,
-                    createdAt: Date.now()
-                });
-
-                let connected = false;
-                const connectionTimeout = setTimeout(() => {
-                    if (!connected) {
-                        setConnectingUI(false);
-                        pc.close();
-                        deleteDoc(joinerDocRef).catch(() => {});
-                        showToast('Could not connect over local Wi-Fi. Make sure both devices are on the same Wi-Fi!', 'error');
-                    }
-                }, 12000);
-
-                channel.onopen = () => {
-                    connected = true;
-                    clearTimeout(connectionTimeout);
-                    setConnectingUI(false);
-
-                    state.hostConn = {
-                        open: true,
-                        send: (payload) => {
-                            if (channel.readyState === 'open') {
-                                channel.send(JSON.stringify(payload));
-                            }
-                        },
-                        close: () => {
-                            channel.close();
-                            pc.close();
-                        }
-                    };
-
-                    state.hostConn.send({
-                        type: 'JOIN_REQUEST',
-                        player: {
-                            id: state.myId,
-                            name: state.myName,
-                            avatar: state.myAvatar
-                        }
-                    });
-                };
-
-                channel.onmessage = (event) => {
-                    try {
-                        const data = JSON.parse(event.data);
-                        handleClientIncomingData(data);
-                    } catch (e) {
-                        console.error('Bad host message:', e);
-                    }
-                };
-
-                channel.onclose = () => {
-                    if (connected) {
-                        showToast('Host disconnected or closed the room.', 'error');
-                        resetToLanding();
-                    }
-                };
-
-                // 3. Listen for Host's WebRTC Answer
-                let answerApplied = false;
-                const unsub = onSnapshot(joinerDocRef, async (snap) => {
-                    if (!snap.exists() || answerApplied) return;
-                    const docData = snap.data();
-                    if (docData.answer) {
-                        answerApplied = true;
-                        try {
-                            await pc.setRemoteDescription(new RTCSessionDescription(docData.answer));
-                        } catch (err) {
-                            console.error('Error setting remote answer:', err);
-                        }
-                    }
-                });
-
-                state.unsubSignaling.push(unsub);
-            } catch (err) {
-                console.error(err);
-                setConnectingUI(false);
-                showToast('Connection error. Please refresh and try again.', 'error');
-            }
-        }
-
-        async function joinPeerJsRoom(roomCode) {
-            const probePc = new RTCPeerConnection({ iceServers: [] });
-            probePc.createDataChannel('probe');
-            const probeOffer = await probePc.createOffer();
-            await probePc.setLocalDescription(probeOffer);
-            await gatherLocalCandidates(probePc);
-            const joinerSubnets = extractLocalSubnetPrefixes(probePc.localDescription.sdp);
-            probePc.close();
-
-            return new Promise((resolve) => {
-                const peer = new Peer(undefined, {
-                    config: { iceServers: [] },
-                    sdpTransform: (sdp) => filterLocalWifiSdp({ type: 'offer', sdp }).sdp
-                });
-                peerInstance = peer;
-
-                let connected = false;
-                const timeout = setTimeout(() => {
-                    if (!connected) {
-                        peer.destroy();
-                        setConnectingUI(false);
-                        showToast(`Could not reach room "${roomCode}" on your Wi-Fi. Check the code and ensure both devices are on the same Wi-Fi!`, 'error');
-                        resolve();
-                    }
-                }, 10000);
-
-                peer.on('error', () => {
-                    clearTimeout(timeout);
-                    peer.destroy();
-                    setConnectingUI(false);
-                    showToast(`Room "${roomCode}" not found on your Wi-Fi!`, 'error');
-                    resolve();
-                });
-
-                peer.on('open', () => {
-                    const conn = peer.connect(`gartic-lan-wifi-${roomCode}`, {
-                        reliable: true,
-                        metadata: { wifiSubnets: joinerSubnets }
-                    });
 
                     conn.on('open', () => {
                         connected = true;
@@ -1740,6 +1417,205 @@
                 players: state.players,
                 settings: state.settings
             });
+        }
+
+        // --- ROUND UI & TIMERS ---
+        function setupRoundUI(phase, promptContent) {
+            if (phase === 'WRITE' || phase === 'GUESS') {
+                showView('view-write');
+                document.getElementById('write-round-badge').textContent = `Round ${state.currentRound} of ${state.totalRounds}`;
+                document.getElementById('write-timer').textContent = state.timeLeft;
+                document.getElementById('write-submitted-status').classList.add('hidden');
+                document.getElementById('write-progress-count').textContent = `0 / ${state.players.length} players ready`;
+
+                const inputEl = document.getElementById('prompt-text-input');
+                const submitBtn = document.getElementById('btn-submit-text');
+                const randomBtn = document.getElementById('btn-random-prompt');
+                const guessBox = document.getElementById('guess-image-container');
+                const guessImg = document.getElementById('guess-image-display');
+
+                inputEl.value = '';
+                inputEl.disabled = false;
+                submitBtn.disabled = false;
+
+                if (phase === 'WRITE') {
+                    document.getElementById('write-instruction-title').textContent = 'Write a funny prompt!';
+                    document.getElementById('write-instruction-sub').textContent = 'Be creative—someone else will have to draw this!';
+                    inputEl.placeholder = 'e.g., A giraffe riding a unicycle on Mars...';
+                    guessBox.classList.add('hidden');
+                    randomBtn.classList.remove('hidden');
+                } else {
+                    document.getElementById('write-instruction-title').textContent = 'What is this drawing?';
+                    document.getElementById('write-instruction-sub').textContent = 'Describe what you see as accurately (or hilariously) as possible!';
+                    inputEl.placeholder = 'Type your guess here...';
+                    guessImg.src = promptContent || createBlankCanvasDataUrl();
+                    guessBox.classList.remove('hidden');
+                    randomBtn.classList.add('hidden');
+                }
+            } else if (phase === 'DRAW') {
+                showView('view-draw');
+                document.getElementById('draw-round-badge').textContent = `Round ${state.currentRound} of ${state.totalRounds}`;
+                document.getElementById('draw-timer').textContent = state.timeLeft;
+                document.getElementById('draw-prompt-display').textContent = `"${promptContent || 'Something mysterious'}"`;
+                document.getElementById('draw-submitted-status').classList.add('hidden');
+                document.getElementById('draw-progress-count').textContent = `0/${state.players.length}`;
+                document.getElementById('btn-submit-drawing').disabled = false;
+                resetCanvasForNewRound();
+            }
+        }
+
+        function startLocalTimer(duration) {
+            clearInterval(state.timerInterval);
+            state.timeLeft = duration;
+            state.timerInterval = setInterval(() => {
+                state.timeLeft -= 1;
+                if (state.timeLeft < 0) state.timeLeft = 0;
+
+                if (state.phase === 'WRITE' || state.phase === 'GUESS') {
+                    document.getElementById('write-timer').textContent = state.timeLeft;
+                } else if (state.phase === 'DRAW') {
+                    document.getElementById('draw-timer').textContent = state.timeLeft;
+                }
+
+                if (state.timeLeft <= 0) {
+                    clearInterval(state.timerInterval);
+                    if (!state.hasSubmittedCurrentRound) {
+                        if (state.phase === 'DRAW') {
+                            submitDrawingTurn();
+                        } else {
+                            submitTextTurn(true);
+                        }
+                    }
+                }
+            }, 1000);
+        }
+
+        function updateSubmissionProgressUI(submittedCount, totalCount) {
+            document.getElementById('write-progress-count').textContent = `${submittedCount} / ${totalCount} players ready`;
+            document.getElementById('draw-progress-count').textContent = `${submittedCount}/${totalCount}`;
+        }
+
+        function submitTextTurn(isAuto = false) {
+            if (state.hasSubmittedCurrentRound) return;
+            const inputEl = document.getElementById('prompt-text-input');
+            let text = inputEl.value.trim();
+
+            if (!text) {
+                if (isAuto) {
+                    text = RANDOM_PROMPTS[Math.floor(Math.random() * RANDOM_PROMPTS.length)];
+                } else {
+                    showToast('Please enter a prompt or guess first!', 'warning');
+                    return;
+                }
+            }
+
+            state.hasSubmittedCurrentRound = true;
+            inputEl.disabled = true;
+            document.getElementById('btn-submit-text').disabled = true;
+            document.getElementById('write-submitted-status').classList.remove('hidden');
+
+            sendSubmissionToHost(text);
+        }
+
+        function submitDrawingTurn() {
+            if (state.hasSubmittedCurrentRound) return;
+            state.hasSubmittedCurrentRound = true;
+            document.getElementById('btn-submit-drawing').disabled = true;
+            document.getElementById('draw-submitted-status').classList.remove('hidden');
+
+            const dataUrl = exportCompressedCanvas();
+            sendSubmissionToHost(dataUrl);
+        }
+
+        function sendSubmissionToHost(content) {
+            if (state.isHost) {
+                if (!state.roundSubmissions[state.myId]) {
+                    state.roundSubmissions[state.myId] = content;
+                    checkRoundCompletion();
+                }
+            } else if (state.hostConn && state.hostConn.open) {
+                state.hostConn.send({
+                    type: 'SUBMIT_TURN',
+                    content
+                });
+            }
+        }
+
+        // --- DRAWING CANVAS ENGINE ---
+        let canvas = null;
+        let ctx = null;
+        let isDrawing = false;
+        let currentColor = COLORS[0];
+        let currentSize = 4;
+        let isEraser = false;
+        let undoStack = [];
+
+        function initCanvas() {
+            canvas = document.getElementById('drawing-canvas');
+            ctx = canvas.getContext('2d');
+
+            const paletteEl = document.getElementById('color-palette');
+            paletteEl.innerHTML = '';
+            COLORS.forEach((hex, idx) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `color-swatch w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 border-white shadow ${idx === 0 ? 'active' : ''}`;
+                btn.style.backgroundColor = hex;
+                btn.addEventListener('click', () => {
+                    isEraser = false;
+                    currentColor = hex;
+                    document.getElementById('tool-eraser').classList.remove('ring-2', 'ring-indigo-600', 'bg-indigo-50');
+                    document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+                    btn.classList.add('active');
+                });
+                paletteEl.appendChild(btn);
+            });
+
+            document.querySelectorAll('.brush-size-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    currentSize = parseInt(btn.dataset.size, 10);
+                    document.querySelectorAll('.brush-size-btn').forEach(b => {
+                        b.classList.remove('border-2', 'border-indigo-600');
+                        b.classList.add('border', 'border-slate-300');
+                    });
+                    btn.classList.remove('border', 'border-slate-300');
+                    btn.classList.add('border-2', 'border-indigo-600');
+                });
+            });
+
+            document.getElementById('tool-eraser').addEventListener('click', (e) => {
+                isEraser = !isEraser;
+                const btn = e.currentTarget;
+                if (isEraser) {
+                    btn.classList.add('ring-2', 'ring-indigo-600', 'bg-indigo-50');
+                    document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+                } else {
+                    btn.classList.remove('ring-2', 'ring-indigo-600', 'bg-indigo-50');
+                }
+            });
+
+            document.getElementById('tool-undo').addEventListener('click', () => {
+                if (undoStack.length > 1) {
+                    undoStack.pop();
+                    const prevDataUrl = undoStack[undoStack.length - 1];
+                    const img = new Image();
+                    img.onload = () => {
+                        fillCanvasWhite();
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    };
+                    img.src = prevDataUrl;
+                }
+            });
+
+            document.getElementById('tool-clear').addEventListener('click', () => {
+                fillCanvasWhite();
+                saveUndoSnapshot();
+            });
+
+            canvas.addEventListener('pointerdown', startStroke);
+            canvas.addEventListener('pointermove', drawStroke);
+            window.addEventListener('pointerup', endStroke);
+            window.addEventListener('resize', resizeCanvas);
         }
 
         function resizeCanvas() {
