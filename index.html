@@ -1,0 +1,1609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Gartic Phone - Local Wi-Fi Edition</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: Fredoka for playful game typography -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Fredoka', sans-serif;
+            background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #db2777 100%);
+            min-height: 100vh;
+            color: #1f2937;
+            user-select: none;
+            overflow-x: hidden;
+        }
+
+        /* Playful Card Styling */
+        .game-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border-radius: 24px;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2), 0 10px 10px -5px rgba(0, 0, 0, 0.1);
+            border: 4px solid rgba(255, 255, 255, 0.5);
+        }
+
+        /* Tactile 3D Buttons */
+        .btn-3d {
+            transition: all 0.1s ease;
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.2);
+            transform: translateY(0);
+        }
+        .btn-3d:active:not(:disabled) {
+            box-shadow: 0 2px 0 rgba(0, 0, 0, 0.2);
+            transform: translateY(4px);
+        }
+        .btn-3d:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        /* Canvas Styling */
+        #drawing-canvas {
+            touch-action: none;
+            cursor: crosshair;
+            background-color: #ffffff;
+            border-radius: 16px;
+            box-shadow: inset 0 2px 6px rgba(0,0,0,0.1);
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(0,0,0,0.05);
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(124, 58, 237, 0.5);
+            border-radius: 10px;
+        }
+
+        /* Animations */
+        @keyframes popIn {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        .color-swatch {
+            transition: transform 0.15s ease;
+        }
+        .color-swatch.active {
+            transform: scale(1.25);
+            box-shadow: 0 0 0 3px #fff, 0 0 0 5px #4f46e5;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center p-3 sm:p-6">
+
+    <!-- Toast Notification Container (Replaces alert()) -->
+    <div id="toast-container" class="fixed top-4 left-1/2 transform -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none w-11/12 max-w-md"></div>
+
+    <!-- Header / Logo -->
+    <header class="text-center mb-4 sm:mb-6 animate-pop">
+        <div class="inline-flex items-center gap-3 bg-white/20 backdrop-blur-md px-6 py-2 rounded-full border-2 border-white/40 shadow-lg">
+            <i class="fa-solid fa-phone-volume text-yellow-300 text-2xl sm:text-3xl animate-bounce"></i>
+            <h1 class="text-2xl sm:text-4xl font-bold text-white tracking-wide drop-shadow-md">
+                GARTIC <span class="text-yellow-300">LOCAL</span>
+            </h1>
+        </div>
+        <p class="text-white/90 text-xs sm:text-sm mt-2 font-medium">
+            <i class="fa-solid fa-wifi mr-1"></i> Same Wi-Fi Multiplayer (P2P LAN Mode)
+        </p>
+    </header>
+
+    <!-- Main Game Container -->
+    <main class="w-full max-w-4xl game-card p-4 sm:p-8 relative overflow-hidden">
+
+        <!-- VIEW 1: LANDING / CONNECTION SCREEN -->
+        <section id="view-landing" class="space-y-6 animate-pop">
+            <div class="text-center max-w-lg mx-auto">
+                <h2 class="text-2xl sm:text-3xl font-bold text-indigo-900 mb-2">Ready to Draw & Laugh?</h2>
+                <p class="text-gray-600 text-sm sm:text-base">Make sure everyone is connected to the <strong>same Wi-Fi network</strong>!</p>
+            </div>
+
+            <!-- Player Profile Setup -->
+            <div class="bg-indigo-50 p-4 sm:p-6 rounded-2xl border-2 border-indigo-100 max-w-md mx-auto space-y-4">
+                <div>
+                    <label class="block text-sm font-bold text-indigo-900 mb-1">Choose Your Avatar</label>
+                    <div id="avatar-selector" class="flex justify-between gap-2 overflow-x-auto py-1">
+                        <!-- Avatars injected by JS -->
+                    </div>
+                </div>
+
+                <div>
+                    <label for="player-name" class="block text-sm font-bold text-indigo-900 mb-1">Your Nickname</label>
+                    <input type="text" id="player-name" maxlength="15" placeholder="Enter cool name..." 
+                        class="w-full px-4 py-3 rounded-xl border-2 border-indigo-200 focus:border-indigo-500 focus:outline-none font-bold text-lg text-gray-800 bg-white">
+                </div>
+            </div>
+
+            <!-- Host or Join Actions -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl mx-auto pt-2">
+                <!-- Host Room -->
+                <div class="bg-gradient-to-br from-indigo-500 to-purple-600 p-6 rounded-2xl text-white flex flex-col justify-between shadow-lg">
+                    <div>
+                        <div class="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center text-2xl mb-3">
+                            <i class="fa-solid fa-crown text-yellow-300"></i>
+                        </div>
+                        <h3 class="text-xl font-bold mb-1">Create a Room</h3>
+                        <p class="text-indigo-100 text-sm mb-4">Host a serverless LAN game on your Wi-Fi network.</p>
+                    </div>
+                    <button id="btn-create-room" class="btn-3d w-full bg-yellow-400 hover:bg-yellow-300 text-indigo-950 font-bold py-3 px-6 rounded-xl text-lg flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-plus-circle"></i> Host Game
+                    </button>
+                </div>
+
+                <!-- Join Room -->
+                <div class="bg-white p-6 rounded-2xl border-2 border-gray-200 flex flex-col justify-between shadow-sm">
+                    <div>
+                        <div class="w-12 h-12 bg-pink-100 text-pink-600 rounded-xl flex items-center justify-center text-2xl mb-3">
+                            <i class="fa-solid fa-right-to-bracket"></i>
+                        </div>
+                        <h3 class="text-xl font-bold text-gray-800 mb-1">Join a Room</h3>
+                        <p class="text-gray-500 text-sm mb-3">Enter the 4-letter Room Code or paste the Host's Wi-Fi Invite Code.</p>
+                        <input type="text" id="room-code-input" placeholder="ABCD or Invite Code..." 
+                            class="w-full px-4 py-2.5 mb-3 rounded-xl border-2 border-gray-300 focus:border-pink-500 focus:outline-none font-bold text-center text-lg text-gray-800">
+                    </div>
+                    <button id="btn-join-room" class="btn-3d w-full bg-pink-500 hover:bg-pink-400 text-white font-bold py-3 px-6 rounded-xl text-lg flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-plug"></i> Join Wi-Fi Room
+                    </button>
+                </div>
+            </div>
+            
+            <div id="connection-status" class="text-center text-sm font-semibold text-indigo-600 hidden">
+                <i class="fa-solid fa-circle-notch fa-spin mr-2"></i> <span id="status-text">Connecting...</span>
+            </div>
+        </section>
+
+        <!-- VIEW 1.5: SERVERLESS WI-FI HANDSHAKE MODAL (For Cross-Device LAN Pairing) -->
+        <section id="view-handshake" class="hidden space-y-5 animate-pop max-w-xl mx-auto">
+            <div class="text-center">
+                <span class="bg-indigo-100 text-indigo-800 text-xs font-black uppercase px-3 py-1 rounded-full">Zero-Server LAN Pairing</span>
+                <h2 id="handshake-title" class="text-2xl font-bold text-indigo-900 mt-2">Connect Device over Wi-Fi</h2>
+                <p id="handshake-desc" class="text-sm text-gray-600 mt-1">No external servers required! Exchange these local Wi-Fi tokens to link your devices directly.</p>
+            </div>
+
+            <!-- Step 1: Copy Outgoing Token -->
+            <div class="bg-indigo-50 p-4 rounded-2xl border-2 border-indigo-200 space-y-2">
+                <label id="handshake-step1-label" class="block text-xs font-bold uppercase text-indigo-800">1. Copy & Send this Invite Code to Player</label>
+                <div class="flex gap-2">
+                    <input type="text" id="handshake-outgoing-code" readonly class="w-full px-3 py-2 rounded-xl border border-indigo-300 bg-white text-xs font-mono text-gray-600">
+                    <button id="btn-copy-handshake" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-4 py-2 rounded-xl text-sm shrink-0">
+                        <i class="fa-solid fa-copy mr-1"></i> Copy
+                    </button>
+                </div>
+            </div>
+
+            <!-- Step 2: Paste Incoming Token -->
+            <div class="bg-pink-50 p-4 rounded-2xl border-2 border-pink-200 space-y-2">
+                <label id="handshake-step2-label" class="block text-xs font-bold uppercase text-pink-800">2. Paste Player's Reply Code Here</label>
+                <div class="flex gap-2">
+                    <input type="text" id="handshake-incoming-code" placeholder="Paste code here..." class="w-full px-3 py-2 rounded-xl border border-pink-300 bg-white text-xs font-mono text-gray-800">
+                    <button id="btn-submit-handshake" class="bg-pink-600 hover:bg-pink-500 text-white font-bold px-4 py-2 rounded-xl text-sm shrink-0">
+                        <i class="fa-solid fa-link mr-1"></i> Link
+                    </button>
+                </div>
+            </div>
+
+            <div class="text-center">
+                <button id="btn-cancel-handshake" class="text-sm font-bold text-gray-500 hover:text-gray-800 underline">Cancel</button>
+            </div>
+        </section>
+
+        <!-- VIEW 2: LOBBY SCREEN -->
+        <section id="view-lobby" class="hidden space-y-6 animate-pop">
+            <div class="flex flex-col sm:flex-row justify-between items-center bg-indigo-50 p-4 rounded-2xl border-2 border-indigo-100 gap-4">
+                <div>
+                    <span class="text-xs font-bold uppercase tracking-wider text-indigo-500">Local Wi-Fi Room Code</span>
+                    <div class="flex items-center gap-3">
+                        <span id="display-room-code" class="text-4xl font-black text-indigo-900 tracking-widest">----</span>
+                        <button id="btn-copy-code" class="bg-indigo-200 hover:bg-indigo-300 text-indigo-800 p-2 rounded-lg text-sm font-bold transition" title="Copy Code">
+                            <i class="fa-solid fa-copy"></i> Copy
+                        </button>
+                        <button id="btn-add-wifi-device" class="hidden bg-pink-500 hover:bg-pink-400 text-white px-3 py-2 rounded-lg text-sm font-bold transition shadow-sm" title="Pair another device on your Wi-Fi">
+                            <i class="fa-solid fa-mobile-screen-button mr-1"></i> + Pair Device
+                        </button>
+                    </div>
+                </div>
+                <div class="text-center sm:text-right">
+                    <span class="inline-flex items-center gap-1.5 bg-green-100 text-green-800 text-xs font-bold px-3 py-1.5 rounded-full border border-green-300">
+                        <span class="w-2 h-2 bg-green-500 rounded-full animate-ping"></span> Serverless LAN Active
+                    </span>
+                    <p class="text-xs text-gray-500 mt-1">Open another tab or pair a Wi-Fi device!</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <!-- Player List -->
+                <div class="md:col-span-2 bg-gray-50 p-4 rounded-2xl border-2 border-gray-200">
+                    <h3 class="font-bold text-gray-700 mb-3 flex items-center justify-between">
+                        <span><i class="fa-solid fa-users mr-2 text-indigo-500"></i>Players in Room</span>
+                        <span id="player-count" class="bg-indigo-600 text-white text-xs px-2.5 py-1 rounded-full">1 / 12</span>
+                    </h3>
+                    <div id="lobby-player-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-64 overflow-y-auto pr-1">
+                        <!-- Players injected here -->
+                    </div>
+                </div>
+
+                <!-- Game Settings (Host Controls) -->
+                <div class="bg-indigo-50 p-4 rounded-2xl border-2 border-indigo-100 flex flex-col justify-between">
+                    <div class="space-y-4">
+                        <h3 class="font-bold text-indigo-900"><i class="fa-solid fa-sliders mr-2"></i>Game Settings</h3>
+                        
+                        <div>
+                            <label class="block text-xs font-bold text-indigo-800 mb-1">Draw Time (Seconds)</label>
+                            <select id="setting-draw-time" class="w-full p-2 rounded-xl border-2 border-indigo-200 font-bold text-gray-700 bg-white">
+                                <option value="45">45s (Fast)</option>
+                                <option value="60" selected>60s (Normal)</option>
+                                <option value="90">90s (Relaxed)</option>
+                                <option value="120">120s (Masterpiece)</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-indigo-800 mb-1">Write Time (Seconds)</label>
+                            <select id="setting-write-time" class="w-full p-2 rounded-xl border-2 border-indigo-200 font-bold text-gray-700 bg-white">
+                                <option value="20">20s (Quick)</option>
+                                <option value="30" selected>30s (Normal)</option>
+                                <option value="45">45s (Detailed)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mt-6 pt-4 border-t border-indigo-200">
+                        <button id="btn-start-game" class="btn-3d w-full bg-green-500 hover:bg-green-400 text-white font-bold py-3 px-4 rounded-xl text-lg shadow-md hidden">
+                            <i class="fa-solid fa-play mr-2"></i> Start Game!
+                        </button>
+                        <p id="waiting-for-host-msg" class="text-center text-sm font-bold text-indigo-600 animate-pulse">
+                            Waiting for host to start...
+                        </p>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="text-center">
+                <button id="btn-leave-lobby" class="text-sm text-gray-500 hover:text-red-500 font-bold underline">
+                    Leave Room
+                </button>
+            </div>
+        </section>
+
+        <!-- VIEW 3: WRITE PROMPT / GUESS SCREEN -->
+        <section id="view-write" class="hidden space-y-6 animate-pop">
+            <!-- Top Bar: Round & Timer -->
+            <div class="flex justify-between items-center bg-indigo-900 text-white px-5 py-3 rounded-2xl shadow">
+                <span id="write-round-badge" class="font-bold text-sm sm:text-base bg-indigo-700 px-3 py-1 rounded-lg">Round 1 / 4</span>
+                <div class="flex items-center gap-2 text-yellow-300 font-black text-xl sm:text-2xl">
+                    <i class="fa-solid fa-stopwatch"></i>
+                    <span id="write-timer">30</span>s
+                </div>
+                <span id="write-submitted-count" class="text-xs sm:text-sm font-semibold text-indigo-200">0/4 Ready</span>
+            </div>
+
+            <!-- Content Area -->
+            <div class="max-w-xl mx-auto text-center space-y-4">
+                <h2 id="write-instruction" class="text-2xl sm:text-3xl font-bold text-gray-800">Write a funny sentence!</h2>
+                
+                <!-- Previous Drawing Display (Shown during Guess rounds) -->
+                <div id="previous-drawing-container" class="hidden bg-gray-100 p-3 rounded-2xl border-2 border-gray-300 shadow-inner">
+                    <p class="text-xs font-bold text-gray-500 uppercase mb-2">What is this masterpiece?</p>
+                    <img id="previous-drawing-img" src="" alt="Player drawing" class="w-full max-h-72 object-contain bg-white rounded-xl mx-auto border border-gray-200">
+                </div>
+
+                <!-- Text Input -->
+                <div class="relative">
+                    <input type="text" id="prompt-input" maxlength="80" placeholder="e.g. A dinosaur eating pizza on the moon..." 
+                        class="w-full px-5 py-4 rounded-2xl border-4 border-indigo-200 focus:border-indigo-500 focus:outline-none font-bold text-lg sm:text-xl text-gray-800 shadow-sm">
+                    <button id="btn-random-prompt" class="mt-2 text-xs font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 px-3 py-1.5 rounded-lg">
+                        <i class="fa-solid fa-dice mr-1"></i> Random Idea
+                    </button>
+                </div>
+
+                <button id="btn-submit-text" class="btn-3d w-full sm:w-auto bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3.5 px-10 rounded-2xl text-xl">
+                    <i class="fa-solid fa-check mr-2"></i> Done!
+                </button>
+            </div>
+        </section>
+
+        <!-- VIEW 4: DRAW SCREEN -->
+        <section id="view-draw" class="hidden space-y-4 animate-pop">
+            <!-- Top Bar: Prompt & Timer -->
+            <div class="flex flex-col sm:flex-row justify-between items-center bg-purple-900 text-white px-4 py-3 rounded-2xl shadow gap-2">
+                <div class="flex items-center gap-2">
+                    <span id="draw-round-badge" class="font-bold text-xs bg-purple-700 px-2.5 py-1 rounded-lg">Round 2 / 4</span>
+                    <span id="draw-submitted-count" class="text-xs text-purple-200 font-semibold">0/4 Ready</span>
+                </div>
+                
+                <div class="text-center flex-1 px-2">
+                    <span class="text-xs uppercase tracking-wider text-purple-300 block">Draw this:</span>
+                    <h2 id="prompt-to-draw" class="text-lg sm:text-2xl font-bold text-yellow-300 leading-tight">A cat riding a skateboard</h2>
+                </div>
+
+                <div class="flex items-center gap-2 text-yellow-300 font-black text-xl sm:text-2xl">
+                    <i class="fa-solid fa-stopwatch"></i>
+                    <span id="draw-timer">60</span>s
+                </div>
+            </div>
+
+            <!-- Drawing Workspace -->
+            <div class="flex flex-col lg:flex-row gap-4 items-center justify-center">
+                
+                <!-- Tools & Colors -->
+                <div class="flex lg:flex-col flex-wrap justify-center items-center gap-3 bg-gray-100 p-3 rounded-2xl border-2 border-gray-200 w-full lg:w-auto">
+                    <!-- Color Palette -->
+                    <div id="color-palette" class="grid grid-cols-7 lg:grid-cols-2 gap-2">
+                        <!-- Colors injected via JS -->
+                    </div>
+
+                    <div class="h-6 w-0.5 lg:h-0.5 lg:w-full bg-gray-300"></div>
+
+                    <!-- Brush Sizes -->
+                    <div class="flex lg:flex-col items-center gap-2">
+                        <button class="brush-size-btn p-2 rounded-lg bg-white border-2 border-indigo-500" data-size="4" title="Small Brush">
+                            <div class="w-2 h-2 bg-gray-800 rounded-full"></div>
+                        </button>
+                        <button class="brush-size-btn p-2 rounded-lg bg-white border-2 border-transparent" data-size="10" title="Medium Brush">
+                            <div class="w-4 h-4 bg-gray-800 rounded-full"></div>
+                        </button>
+                        <button class="brush-size-btn p-2 rounded-lg bg-white border-2 border-transparent" data-size="20" title="Large Brush">
+                            <div class="w-6 h-6 bg-gray-800 rounded-full"></div>
+                        </button>
+                    </div>
+
+                    <div class="h-6 w-0.5 lg:h-0.5 lg:w-full bg-gray-300"></div>
+
+                    <!-- Actions: Eraser, Undo, Clear -->
+                    <div class="flex lg:flex-col items-center gap-2">
+                        <button id="tool-eraser" class="p-2.5 rounded-xl bg-white hover:bg-gray-200 text-gray-700 border-2 border-transparent" title="Eraser">
+                            <i class="fa-solid fa-eraser"></i>
+                        </button>
+                        <button id="tool-undo" class="p-2.5 rounded-xl bg-white hover:bg-gray-200 text-gray-700" title="Undo">
+                            <i class="fa-solid fa-rotate-left"></i>
+                        </button>
+                        <button id="tool-clear" class="p-2.5 rounded-xl bg-white hover:bg-red-100 text-red-600" title="Clear Canvas">
+                            <i class="fa-solid fa-trash"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Canvas Wrapper -->
+                <div class="w-full max-w-xl aspect-[4/3] bg-gray-200 p-1.5 rounded-2xl border-2 border-gray-300 shadow-inner relative">
+                    <canvas id="drawing-canvas" class="w-full h-full"></canvas>
+                </div>
+            </div>
+
+            <!-- Submit Button -->
+            <div class="text-center pt-2">
+                <button id="btn-submit-drawing" class="btn-3d bg-green-500 hover:bg-green-400 text-white font-bold py-3 px-10 rounded-2xl text-xl">
+                    <i class="fa-solid fa-check mr-2"></i> Done Drawing!
+                </button>
+            </div>
+        </section>
+
+        <!-- VIEW 5: ALBUM / SHOWCASE SCREEN -->
+        <section id="view-album" class="hidden space-y-6 animate-pop">
+            <div class="text-center">
+                <span class="bg-yellow-400 text-indigo-950 text-xs font-black uppercase px-3 py-1 rounded-full tracking-wider">Game Over - Results</span>
+                <h2 class="text-2xl sm:text-3xl font-bold text-indigo-900 mt-1">The Telephone Album</h2>
+            </div>
+
+            <!-- Album Selector Tabs -->
+            <div id="album-tabs" class="flex flex-wrap justify-center gap-2">
+                <!-- Player book tabs injected here -->
+            </div>
+
+            <!-- Story Feed Container -->
+            <div id="album-feed" class="bg-gray-100 p-4 sm:p-6 rounded-2xl border-2 border-gray-200 max-h-[55vh] overflow-y-auto space-y-4">
+                <!-- Chain items injected here -->
+            </div>
+
+            <!-- Navigation & Replay Controls -->
+            <div class="flex flex-col sm:flex-row justify-between items-center gap-4 pt-2">
+                <button id="btn-prev-album" class="btn-3d bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2.5 px-6 rounded-xl w-full sm:w-auto">
+                    <i class="fa-solid fa-arrow-left mr-2"></i> Previous Book
+                </button>
+
+                <button id="btn-play-again" class="btn-3d bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-8 rounded-xl text-lg w-full sm:w-auto hidden">
+                    <i class="fa-solid fa-rotate-right mr-2"></i> Back to Lobby
+                </button>
+
+                <button id="btn-next-album" class="btn-3d bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2.5 px-6 rounded-xl w-full sm:w-auto">
+                    Next Book <i class="fa-solid fa-arrow-right ml-2"></i>
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        /**
+         * GARTIC PHONE - LOCAL WI-FI EDITION (SERVERLESS WEBRTC + BROADCASTCHANNEL)
+         * Eliminates external WebSocket signaling servers (which are blocked in restricted sandboxes)
+         * by using pure browser-to-browser WebRTC DataChannels with local-network ICE host candidates,
+         * plus automatic BroadcastChannel discovery for instant local tab/window testing.
+         */
+
+        // --- CONSTANTS & CONFIG ---
+        const AVATARS = ['🐶', '🐱', '🦊', '🐸', '🐵', '🦁', '🐼', '🐨', '🐯', '🦄', '🐙', '🦖'];
+        const COLORS = [
+            '#000000', '#6b7280', '#ffffff', '#ef4444', '#f97316', '#eab308', '#22c55e',
+            '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899', '#78350f', '#fca5a5', '#fde047'
+        ];
+        const RANDOM_PROMPTS = [
+            "A penguin slipping on a banana peel",
+            "An alien eating spaghetti",
+            "A muscular goldfish lifting weights",
+            "Santa Claus stuck in a chimney",
+            "A ninja fighting a giant slice of pizza",
+            "A giraffe wearing a tiny necktie",
+            "A robot walking a cyber-dog",
+            "A wizard turning a frog into a toaster",
+            "A superhero afraid of a tiny spider",
+            "A T-Rex trying to make a bed"
+        ];
+
+        // --- GAME STATE ---
+        const state = {
+            isHost: false,
+            roomCode: '',
+            myId: 'player-' + Math.random().toString(36).substring(2, 9),
+            myName: '',
+            myAvatar: AVATARS[0],
+            
+            // Serverless Connections (WebRTC DataChannels & Same-Device BroadcastChannel)
+            connections: {}, // Host stores { peerId: { send: fn, close: fn, pc?: RTCPeerConnection } }
+            hostConn: null,  // Client stores { send: fn, close: fn, pc?: RTCPeerConnection }
+            lanChannel: null, // BroadcastChannel for zero-config same-browser Wi-Fi simulation
+            pendingPeer: null, // Active RTCPeerConnection during manual LAN pairing
+            
+            // Synchronized Lobby & Game Data
+            players: [], // [{ id, name, avatar, isHost, ready }]
+            settings: {
+                drawTime: 60,
+                writeTime: 30
+            },
+            
+            // Gameplay State
+            phase: 'LANDING', // LANDING, HANDSHAKE, LOBBY, WRITE, DRAW, ALBUM
+            currentRound: 0,
+            totalRounds: 0,
+            books: {}, // Host stores { ownerId: [ { authorId, authorName, authorAvatar, type: 'text'|'draw', content } ] }
+            currentTask: null, // { bookOwnerId, type: 'text'|'draw', promptOrImage }
+            hasSubmitted: false,
+            timerInterval: null,
+            timeLeft: 0,
+            currentAlbumIndex: 0
+        };
+
+        // --- DRAWING ENGINE STATE ---
+        const drawState = {
+            canvas: null,
+            ctx: null,
+            isDrawing: false,
+            color: '#000000',
+            brushSize: 4,
+            isEraser: false,
+            history: []
+        };
+
+        // --- DOM ELEMENTS ---
+        const views = {
+            landing: document.getElementById('view-landing'),
+            handshake: document.getElementById('view-handshake'),
+            lobby: document.getElementById('view-lobby'),
+            write: document.getElementById('view-write'),
+            draw: document.getElementById('view-draw'),
+            album: document.getElementById('view-album')
+        };
+
+        // --- INITIALIZATION ---
+        window.onload = () => {
+            initAvatarSelector();
+            initCanvas();
+            bindEvents();
+        };
+
+        // --- UI HELPERS ---
+        function showView(viewName) {
+            Object.values(views).forEach(el => el.classList.add('hidden'));
+            views[viewName].classList.remove('hidden');
+            state.phase = viewName.toUpperCase();
+            
+            if (viewName === 'draw') {
+                resizeCanvas();
+            }
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const colors = {
+                info: 'bg-indigo-600 text-white',
+                success: 'bg-green-500 text-white',
+                warning: 'bg-yellow-400 text-indigo-950',
+                error: 'bg-red-500 text-white'
+            };
+
+            toast.className = `${colors[type] || colors.info} px-4 py-3 rounded-xl shadow-lg font-bold text-sm text-center animate-pop`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        function initAvatarSelector() {
+            const container = document.getElementById('avatar-selector');
+            container.innerHTML = '';
+            AVATARS.forEach((avatar, idx) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.textContent = avatar;
+                btn.className = `text-2xl sm:text-3xl p-2 rounded-xl transition transform hover:scale-110 shrink-0 ${idx === 0 ? 'bg-indigo-600 ring-4 ring-indigo-300 scale-110' : 'bg-white hover:bg-indigo-100'}`;
+                btn.onclick = () => {
+                    state.myAvatar = avatar;
+                    Array.from(container.children).forEach(child => {
+                        child.className = 'text-2xl sm:text-3xl p-2 rounded-xl transition transform hover:scale-110 shrink-0 bg-white hover:bg-indigo-100';
+                    });
+                    btn.className = 'text-2xl sm:text-3xl p-2 rounded-xl transition transform hover:scale-110 shrink-0 bg-indigo-600 ring-4 ring-indigo-300 scale-110';
+                };
+                container.appendChild(btn);
+            });
+        }
+
+        // --- SERVERLESS LOCAL WI-FI / WEBRTC NETWORKING ---
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+            let code = '';
+            for (let i = 0; i < 4; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return code;
+        }
+
+        /**
+         * Compresses and filters SDP to strictly keep Local Wi-Fi (host) ICE candidates,
+         * blocking external/WAN connections and keeping invite tokens compact.
+         */
+        function encodeLocalSdp(desc) {
+            const localLines = desc.sdp.split('\r\n').filter(line => {
+                if (line.startsWith('a=candidate:')) {
+                    // Only allow local host candidates (same Wi-Fi LAN)
+                    return line.includes(' typ host');
+                }
+                return true;
+            });
+            const payload = JSON.stringify({ type: desc.type, sdp: localLines.join('\r\n') });
+            return btoa(unescape(encodeURIComponent(payload)));
+        }
+
+        function decodeLocalSdp(token) {
+            const json = decodeURIComponent(escape(atob(token.trim())));
+            return JSON.parse(json);
+        }
+
+        /**
+         * Waits for local Wi-Fi ICE candidate gathering to finish (no external STUN/TURN servers used).
+         */
+        function gatherLocalCandidates(pc) {
+            return new Promise((resolve) => {
+                if (pc.iceGatheringState === 'complete') {
+                    resolve();
+                    return;
+                }
+                const timeout = setTimeout(resolve, 1200);
+                pc.onicegatheringstatechange = () => {
+                    if (pc.iceGatheringState === 'complete') {
+                        clearTimeout(timeout);
+                        resolve();
+                    }
+                };
+            });
+        }
+
+        function createRoom() {
+            const nameInput = document.getElementById('player-name').value.trim();
+            if (!nameInput) {
+                showToast('Please enter your nickname first!', 'warning');
+                return;
+            }
+
+            state.myName = nameInput;
+            state.isHost = true;
+            state.roomCode = generateRoomCode();
+            state.players = [{
+                id: state.myId,
+                name: state.myName,
+                avatar: state.myAvatar,
+                isHost: true,
+                ready: false
+            }];
+
+            // Initialize BroadcastChannel for instant local tab/window discovery
+            setupHostBroadcastChannel();
+
+            enterLobby();
+            showToast(`Room ${state.roomCode} created! Ready for local Wi-Fi players.`, 'success');
+        }
+
+        function setupHostBroadcastChannel() {
+            if (state.lanChannel) state.lanChannel.close();
+            state.lanChannel = new BroadcastChannel('gartic-wifi-' + state.roomCode);
+            
+            state.lanChannel.onmessage = (event) => {
+                const msg = event.data;
+                if (msg.type === 'DISCOVER_PING' && msg.roomCode === state.roomCode) {
+                    state.lanChannel.postMessage({ type: 'DISCOVER_PONG', roomCode: state.roomCode });
+                } else if (msg.type === 'JOIN_REQUEST' && msg.targetRoom === state.roomCode) {
+                    const senderId = msg.player.id;
+                    if (!state.connections[senderId]) {
+                        const virtualConn = {
+                            peer: senderId,
+                            open: true,
+                            send: (payload) => {
+                                state.lanChannel.postMessage({
+                                    type: 'DIRECT_TO_CLIENT',
+                                    targetId: senderId,
+                                    payload
+                                });
+                            },
+                            close: () => {}
+                        };
+                        state.connections[senderId] = virtualConn;
+                    }
+                    handleHostIncomingData(senderId, msg);
+                } else if (msg.type === 'CLIENT_TO_HOST' && msg.roomCode === state.roomCode) {
+                    handleHostIncomingData(msg.senderId, msg.payload);
+                }
+            };
+        }
+
+        async function startHostDevicePairing() {
+            // Create pure local WebRTC PeerConnection (no external STUN/TURN servers)
+            const pc = new RTCPeerConnection({ iceServers: [] });
+            const dc = pc.createDataChannel('gartic-lan', { ordered: true });
+            const remotePeerId = 'wifi-' + Math.random().toString(36).substring(2, 9);
+
+            state.pendingPeer = { pc, dc, remotePeerId };
+
+            dc.onopen = () => {
+                const connWrapper = {
+                    peer: remotePeerId,
+                    open: true,
+                    send: (data) => {
+                        if (dc.readyState === 'open') dc.send(JSON.stringify(data));
+                    },
+                    close: () => pc.close()
+                };
+                state.connections[remotePeerId] = connWrapper;
+                state.pendingPeer = null;
+                showView('lobby');
+                showToast('Wi-Fi device linked directly!', 'success');
+            };
+
+            dc.onmessage = (e) => {
+                handleHostIncomingData(remotePeerId, JSON.parse(e.data));
+            };
+
+            dc.onclose = () => {
+                handleHostPeerDisconnect(remotePeerId);
+            };
+
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            await gatherLocalCandidates(pc);
+
+            const inviteCode = encodeLocalSdp(pc.localDescription);
+
+            document.getElementById('handshake-title').textContent = 'Pair a Wi-Fi Device';
+            document.getElementById('handshake-desc').textContent = 'Send this local Wi-Fi Invite Code to the joining player, then paste their Reply Code below.';
+            document.getElementById('handshake-step1-label').textContent = '1. Copy & Send Invite Code to Player';
+            document.getElementById('handshake-step2-label').textContent = '2. Paste Player\'s Reply Code';
+            document.getElementById('handshake-outgoing-code').value = inviteCode;
+            document.getElementById('handshake-incoming-code').value = '';
+            
+            showView('handshake');
+        }
+
+        async function joinRoom() {
+            const nameInput = document.getElementById('player-name').value.trim();
+            const codeInput = document.getElementById('room-code-input').value.trim();
+
+            if (!nameInput) {
+                showToast('Please enter your nickname first!', 'warning');
+                return;
+            }
+            if (!codeInput) {
+                showToast('Enter a 4-letter Room Code or paste an Invite Code!', 'warning');
+                return;
+            }
+
+            state.myName = nameInput;
+            state.isHost = false;
+
+            // Check if user pasted a long WebRTC Wi-Fi Invite Token vs a 4-letter Room Code
+            if (codeInput.length > 10) {
+                await joinViaWebRTCToken(codeInput);
+            } else {
+                const roomCode = codeInput.toUpperCase();
+                if (roomCode.length !== 4) {
+                    showToast('Room code must be 4 letters (or paste full Invite Code)!', 'warning');
+                    return;
+                }
+                joinViaLocalBroadcast(roomCode);
+            }
+        }
+
+        function joinViaLocalBroadcast(roomCode) {
+            state.roomCode = roomCode;
+            setConnectingUI(true, `Searching local network for room ${roomCode}...`);
+
+            if (state.lanChannel) state.lanChannel.close();
+            state.lanChannel = new BroadcastChannel('gartic-wifi-' + roomCode);
+
+            let connected = false;
+            const timeout = setTimeout(() => {
+                if (!connected) {
+                    setConnectingUI(false);
+                    showToast('Room not found in this browser. If joining from another device on Wi-Fi, ask the Host to click "+ Pair Device" and paste their Invite Code!', 'warning');
+                }
+            }, 1500);
+
+            state.lanChannel.onmessage = (event) => {
+                const msg = event.data;
+                if (msg.type === 'DISCOVER_PONG' && msg.roomCode === roomCode && !connected) {
+                    connected = true;
+                    clearTimeout(timeout);
+                    setConnectingUI(false);
+
+                    state.hostConn = {
+                        open: true,
+                        send: (payload) => {
+                            state.lanChannel.postMessage({
+                                type: 'CLIENT_TO_HOST',
+                                roomCode: state.roomCode,
+                                senderId: state.myId,
+                                payload
+                            });
+                        },
+                        close: () => state.lanChannel.close()
+                    };
+
+                    state.lanChannel.postMessage({
+                        type: 'JOIN_REQUEST',
+                        targetRoom: state.roomCode,
+                        player: {
+                            id: state.myId,
+                            name: state.myName,
+                            avatar: state.myAvatar
+                        }
+                    });
+                } else if (msg.type === 'DIRECT_TO_CLIENT' && msg.targetId === state.myId) {
+                    handleClientIncomingData(msg.payload);
+                }
+            };
+
+            state.lanChannel.postMessage({ type: 'DISCOVER_PING', roomCode });
+        }
+
+        async function joinViaWebRTCToken(inviteToken) {
+            try {
+                const offerDesc = decodeLocalSdp(inviteToken);
+                const pc = new RTCPeerConnection({ iceServers: [] });
+                state.pendingPeer = { pc };
+
+                pc.ondatachannel = (event) => {
+                    const dc = event.channel;
+                    dc.onopen = () => {
+                        state.hostConn = {
+                            open: true,
+                            send: (data) => {
+                                if (dc.readyState === 'open') dc.send(JSON.stringify(data));
+                            },
+                            close: () => pc.close()
+                        };
+                        state.pendingPeer = null;
+                        state.hostConn.send({
+                            type: 'JOIN_REQUEST',
+                            player: {
+                                id: state.myId,
+                                name: state.myName,
+                                avatar: state.myAvatar
+                            }
+                        });
+                    };
+
+                    dc.onmessage = (e) => {
+                        handleClientIncomingData(JSON.parse(e.data));
+                    };
+
+                    dc.onclose = () => {
+                        showToast('Host disconnected or closed the room.', 'error');
+                        resetToLanding();
+                    };
+                };
+
+                await pc.setRemoteDescription(offerDesc);
+                const answer = await pc.createAnswer();
+                await pc.setLocalDescription(answer);
+                await gatherLocalCandidates(pc);
+
+                const replyCode = encodeLocalSdp(pc.localDescription);
+
+                document.getElementById('handshake-title').textContent = 'Send Reply Code to Host';
+                document.getElementById('handshake-desc').textContent = 'Copy this Reply Code and send it back to the Host so they can link your device!';
+                document.getElementById('handshake-step1-label').textContent = '1. Copy & Send Reply Code to Host';
+                document.getElementById('handshake-step2-label').textContent = '2. Waiting for Host to click Link...';
+                document.getElementById('handshake-outgoing-code').value = replyCode;
+                document.getElementById('handshake-incoming-code').parentElement.classList.add('hidden');
+
+                showView('handshake');
+            } catch (e) {
+                showToast('Invalid Wi-Fi Invite Code! Please copy the entire code.', 'error');
+            }
+        }
+
+        async function completeHostHandshake() {
+            if (!state.isHost || !state.pendingPeer) return;
+            const replyToken = document.getElementById('handshake-incoming-code').value.trim();
+            if (!replyToken) {
+                showToast('Please paste the player\'s Reply Code!', 'warning');
+                return;
+            }
+            try {
+                const answerDesc = decodeLocalSdp(replyToken);
+                await state.pendingPeer.pc.setRemoteDescription(answerDesc);
+            } catch (e) {
+                showToast('Invalid Reply Code! Make sure you copied the full code.', 'error');
+            }
+        }
+
+        function setConnectingUI(isLoading, text = '') {
+            const statusDiv = document.getElementById('connection-status');
+            const statusText = document.getElementById('status-text');
+            document.getElementById('btn-create-room').disabled = isLoading;
+            document.getElementById('btn-join-room').disabled = isLoading;
+            
+            if (isLoading) {
+                statusText.textContent = text;
+                statusDiv.classList.remove('hidden');
+            } else {
+                statusDiv.classList.add('hidden');
+            }
+        }
+
+        // --- HOST MESSAGE ROUTING ---
+        function handleHostIncomingData(senderId, data) {
+            const conn = state.connections[senderId];
+            switch (data.type) {
+                case 'JOIN_REQUEST':
+                    if (state.phase !== 'LOBBY') {
+                        if (conn) conn.send({ type: 'ERROR', message: 'Game is already in progress!' });
+                        return;
+                    }
+                    if (state.players.length >= 12) {
+                        if (conn) conn.send({ type: 'ERROR', message: 'Room is full (Max 12 players)!' });
+                        return;
+                    }
+                    // Add player if not already present
+                    if (!state.players.some(p => p.id === data.player.id)) {
+                        state.players.push({
+                            id: data.player.id,
+                            name: data.player.name,
+                            avatar: data.player.avatar,
+                            isHost: false,
+                            ready: false
+                        });
+                    }
+                    broadcastLobbyState();
+                    break;
+
+                case 'SUBMIT_ENTRY':
+                    handlePlayerSubmission(data.playerId, data.bookOwnerId, data.entry);
+                    break;
+            }
+        }
+
+        function handleHostPeerDisconnect(peerId) {
+            delete state.connections[peerId];
+            state.players = state.players.filter(p => p.id !== peerId);
+            if (state.phase === 'LOBBY') {
+                broadcastLobbyState();
+            } else {
+                showToast('A player disconnected from Wi-Fi.', 'warning');
+                checkAllPlayersSubmitted();
+            }
+        }
+
+        function broadcastToAll(payload) {
+            Object.values(state.connections).forEach(conn => {
+                if (conn.open) {
+                    conn.send(payload);
+                }
+            });
+        }
+
+        function broadcastLobbyState() {
+            updateLobbyUI();
+            broadcastToAll({
+                type: 'LOBBY_UPDATE',
+                roomCode: state.roomCode,
+                players: state.players,
+                settings: state.settings
+            });
+        }
+
+        // --- CLIENT MESSAGE ROUTING ---
+        function handleClientIncomingData(data) {
+            switch (data.type) {
+                case 'ERROR':
+                    showToast(data.message, 'error');
+                    resetToLanding();
+                    break;
+
+                case 'LOBBY_UPDATE':
+                    if (data.roomCode) state.roomCode = data.roomCode;
+                    state.players = data.players;
+                    state.settings = data.settings;
+                    if (state.phase !== 'LOBBY') {
+                        enterLobby();
+                    } else {
+                        updateLobbyUI();
+                    }
+                    break;
+
+                case 'START_ROUND':
+                    startClientRound(data);
+                    break;
+
+                case 'SUBMISSION_PROGRESS':
+                    updateSubmissionCounter(data.readyCount, data.totalCount);
+                    break;
+
+                case 'GAME_OVER_ALBUM':
+                    state.books = data.books;
+                    enterAlbumView();
+                    break;
+            }
+        }
+
+        // --- LOBBY LOGIC ---
+        function enterLobby() {
+            showView('lobby');
+            document.getElementById('display-room-code').textContent = state.roomCode;
+            
+            const startBtn = document.getElementById('btn-start-game');
+            const pairBtn = document.getElementById('btn-add-wifi-device');
+            const waitMsg = document.getElementById('waiting-for-host-msg');
+            const drawSelect = document.getElementById('setting-draw-time');
+            const writeSelect = document.getElementById('setting-write-time');
+
+            if (state.isHost) {
+                startBtn.classList.remove('hidden');
+                pairBtn.classList.remove('hidden');
+                waitMsg.classList.add('hidden');
+                drawSelect.disabled = false;
+                writeSelect.disabled = false;
+            } else {
+                startBtn.classList.add('hidden');
+                pairBtn.classList.add('hidden');
+                waitMsg.classList.remove('hidden');
+                drawSelect.disabled = true;
+                writeSelect.disabled = true;
+            }
+
+            updateLobbyUI();
+        }
+
+        function updateLobbyUI() {
+            const list = document.getElementById('lobby-player-list');
+            document.getElementById('player-count').textContent = `${state.players.length} / 12`;
+            
+            document.getElementById('setting-draw-time').value = state.settings.drawTime;
+            document.getElementById('setting-write-time').value = state.settings.writeTime;
+
+            list.innerHTML = '';
+            state.players.forEach(p => {
+                const card = document.createElement('div');
+                card.className = 'flex items-center justify-between bg-white p-3 rounded-xl border-2 border-gray-200 shadow-sm';
+                card.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <span class="text-2xl bg-indigo-50 p-1.5 rounded-lg">${p.avatar}</span>
+                        <span class="font-bold text-gray-800">${escapeHtml(p.name)} ${p.id === state.myId ? '<span class="text-xs text-indigo-500">(You)</span>' : ''}</span>
+                    </div>
+                    ${p.isHost ? '<span class="bg-yellow-100 text-yellow-800 text-xs font-bold px-2 py-1 rounded-md"><i class="fa-solid fa-crown mr-1"></i>Host</span>' : ''}
+                `;
+                list.appendChild(card);
+            });
+        }
+
+        // --- GAMEPLAY ORCHESTRATION (HOST) ---
+        function startGame() {
+            if (!state.isHost) return;
+            if (state.players.length < 2) {
+                showToast('Need at least 2 players on Wi-Fi to start!', 'warning');
+                return;
+            }
+
+            // Initialize Books (1 book per player)
+            state.books = {};
+            state.players.forEach(p => {
+                state.books[p.id] = [];
+            });
+
+            // Number of rounds equals number of players (minimum 2)
+            state.totalRounds = state.players.length;
+            state.currentRound = 1;
+
+            startHostRound();
+        }
+
+        function startHostRound() {
+            const roundType = (state.currentRound % 2 === 1) ? 'WRITE' : 'DRAW';
+            const n = state.players.length;
+
+            // Reset ready flags
+            state.players.forEach(p => p.ready = false);
+
+            // Distribute books in a circle
+            state.players.forEach((player, idx) => {
+                // Calculate whose book this player receives in this round
+                const bookOwnerIdx = (idx + state.currentRound - 1) % n;
+                const bookOwner = state.players[bookOwnerIdx];
+                const bookChain = state.books[bookOwner.id];
+                const lastEntry = bookChain.length > 0 ? bookChain[bookChain.length - 1] : null;
+
+                const roundPayload = {
+                    type: 'START_ROUND',
+                    round: state.currentRound,
+                    totalRounds: state.totalRounds,
+                    roundType: roundType,
+                    bookOwnerId: bookOwner.id,
+                    previousContent: lastEntry ? lastEntry.content : null,
+                    duration: roundType === 'WRITE' ? state.settings.writeTime : state.settings.drawTime
+                };
+
+                if (player.id === state.myId) {
+                    startClientRound(roundPayload);
+                } else if (state.connections[player.id]) {
+                    state.connections[player.id].send(roundPayload);
+                }
+            });
+
+            broadcastSubmissionProgress();
+        }
+
+        function handlePlayerSubmission(playerId, bookOwnerId, entry) {
+            if (!state.isHost) return;
+
+            const player = state.players.find(p => p.id === playerId);
+            if (!player || player.ready) return;
+
+            player.ready = true;
+            state.books[bookOwnerId].push({
+                authorId: player.id,
+                authorName: player.name,
+                authorAvatar: player.avatar,
+                type: entry.type,
+                content: entry.content
+            });
+
+            broadcastSubmissionProgress();
+            checkAllPlayersSubmitted();
+        }
+
+        function broadcastSubmissionProgress() {
+            const readyCount = state.players.filter(p => p.ready).length;
+            const totalCount = state.players.length;
+            updateSubmissionCounter(readyCount, totalCount);
+            broadcastToAll({
+                type: 'SUBMISSION_PROGRESS',
+                readyCount,
+                totalCount
+            });
+        }
+
+        function checkAllPlayersSubmitted() {
+            const allReady = state.players.every(p => p.ready);
+            if (allReady) {
+                clearInterval(state.timerInterval);
+                advanceGamePhase();
+            }
+        }
+
+        function advanceGamePhase() {
+            if (state.currentRound < state.totalRounds) {
+                state.currentRound++;
+                startHostRound();
+            } else {
+                // Game Over - Send full books to everyone
+                broadcastToAll({
+                    type: 'GAME_OVER_ALBUM',
+                    books: state.books
+                });
+                enterAlbumView();
+            }
+        }
+
+        // --- ROUND UI & TIMERS (CLIENT & HOST) ---
+        function startClientRound(data) {
+            clearInterval(state.timerInterval);
+            state.hasSubmitted = false;
+            state.currentTask = {
+                bookOwnerId: data.bookOwnerId,
+                roundType: data.roundType
+            };
+            state.timeLeft = data.duration;
+
+            if (data.roundType === 'WRITE') {
+                showView('write');
+                document.getElementById('write-round-badge').textContent = `Round ${data.round} / ${data.totalRounds}`;
+                document.getElementById('write-timer').textContent = state.timeLeft;
+                
+                const promptInput = document.getElementById('prompt-input');
+                const submitBtn = document.getElementById('btn-submit-text');
+                const prevDrawContainer = document.getElementById('previous-drawing-container');
+                const instruction = document.getElementById('write-instruction');
+                const randomBtn = document.getElementById('btn-random-prompt');
+
+                promptInput.value = '';
+                promptInput.disabled = false;
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fa-solid fa-check mr-2"></i> Done!';
+
+                if (data.round === 1 || !data.previousContent) {
+                    instruction.textContent = 'Write a funny sentence!';
+                    prevDrawContainer.classList.add('hidden');
+                    randomBtn.classList.remove('hidden');
+                } else {
+                    instruction.textContent = 'Describe what you see!';
+                    document.getElementById('previous-drawing-img').src = data.previousContent;
+                    prevDrawContainer.classList.remove('hidden');
+                    randomBtn.classList.add('hidden');
+                }
+            } else {
+                showView('draw');
+                document.getElementById('draw-round-badge').textContent = `Round ${data.round} / ${data.totalRounds}`;
+                document.getElementById('draw-timer').textContent = state.timeLeft;
+                document.getElementById('prompt-to-draw').textContent = data.previousContent || 'Draw anything funny!';
+                
+                const submitBtn = document.getElementById('btn-submit-drawing');
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fa-solid fa-check mr-2"></i> Done Drawing!';
+                
+                clearCanvas(true);
+            }
+
+            // Start countdown timer
+            state.timerInterval = setInterval(() => {
+                state.timeLeft--;
+                if (data.roundType === 'WRITE') {
+                    document.getElementById('write-timer').textContent = Math.max(0, state.timeLeft);
+                } else {
+                    document.getElementById('draw-timer').textContent = Math.max(0, state.timeLeft);
+                }
+
+                if (state.timeLeft <= 0) {
+                    clearInterval(state.timerInterval);
+                    if (!state.hasSubmitted) {
+                        autoSubmitCurrentRound();
+                    }
+                }
+            }, 1000);
+        }
+
+        function updateSubmissionCounter(ready, total) {
+            document.getElementById('write-submitted-count').textContent = `${ready}/${total} Ready`;
+            document.getElementById('draw-submitted-count').textContent = `${ready}/${total} Ready`;
+        }
+
+        function submitTextEntry() {
+            if (state.hasSubmitted) return;
+            const input = document.getElementById('prompt-input');
+            let text = input.value.trim();
+            if (!text) {
+                text = RANDOM_PROMPTS[Math.floor(Math.random() * RANDOM_PROMPTS.length)];
+            }
+
+            state.hasSubmitted = true;
+            input.disabled = true;
+            const btn = document.getElementById('btn-submit-text');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-hourglass-half fa-spin mr-2"></i> Waiting for others...';
+
+            sendEntryToHost({ type: 'text', content: text });
+        }
+
+        function submitDrawingEntry() {
+            if (state.hasSubmitted) return;
+            state.hasSubmitted = true;
+
+            const btn = document.getElementById('btn-submit-drawing');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-hourglass-half fa-spin mr-2"></i> Waiting for others...';
+
+            // Export canvas as compressed JPEG/PNG dataURL for snappy Wi-Fi transfer
+            const dataUrl = drawState.canvas.toDataURL('image/png', 0.8);
+            sendEntryToHost({ type: 'draw', content: dataUrl });
+        }
+
+        function autoSubmitCurrentRound() {
+            if (state.currentTask.roundType === 'WRITE') {
+                submitTextEntry();
+            } else {
+                submitDrawingEntry();
+            }
+        }
+
+        function sendEntryToHost(entry) {
+            if (state.isHost) {
+                handlePlayerSubmission(state.myId, state.currentTask.bookOwnerId, entry);
+            } else if (state.hostConn && state.hostConn.open) {
+                state.hostConn.send({
+                    type: 'SUBMIT_ENTRY',
+                    playerId: state.myId,
+                    bookOwnerId: state.currentTask.bookOwnerId,
+                    entry: entry
+                });
+            }
+        }
+
+        // --- ALBUM / RESULTS VIEW ---
+        function enterAlbumView() {
+            clearInterval(state.timerInterval);
+            showView('album');
+            state.currentAlbumIndex = 0;
+
+            const playAgainBtn = document.getElementById('btn-play-again');
+            if (state.isHost) {
+                playAgainBtn.classList.remove('hidden');
+            } else {
+                playAgainBtn.classList.add('hidden');
+            }
+
+            renderAlbumTabs();
+            renderCurrentAlbumBook();
+        }
+
+        function renderAlbumTabs() {
+            const tabsContainer = document.getElementById('album-tabs');
+            tabsContainer.innerHTML = '';
+
+            state.players.forEach((p, idx) => {
+                const btn = document.createElement('button');
+                const isActive = idx === state.currentAlbumIndex;
+                btn.className = `px-3 py-1.5 rounded-xl font-bold text-sm flex items-center gap-1.5 transition ${isActive ? 'bg-indigo-600 text-white shadow-md scale-105' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'}`;
+                btn.innerHTML = `<span>${p.avatar}</span> <span>${escapeHtml(p.name)}'s Book</span>`;
+                btn.onclick = () => {
+                    state.currentAlbumIndex = idx;
+                    renderAlbumTabs();
+                    renderCurrentAlbumBook();
+                };
+                tabsContainer.appendChild(btn);
+            });
+        }
+
+        function renderCurrentAlbumBook() {
+            const feed = document.getElementById('album-feed');
+            feed.innerHTML = '';
+
+            const owner = state.players[state.currentAlbumIndex];
+            if (!owner) return;
+
+            const entries = state.books[owner.id] || [];
+
+            entries.forEach((entry, idx) => {
+                const item = document.createElement('div');
+                item.className = 'bg-white p-4 rounded-2xl border-2 border-gray-200 shadow-sm animate-pop';
+                
+                const badgeText = idx === 0 ? 'Started the prompt' : (entry.type === 'draw' ? 'Drew this' : 'Guessed this');
+                
+                let contentHtml = '';
+                if (entry.type === 'text') {
+                    contentHtml = `<p class="text-xl sm:text-2xl font-bold text-indigo-950 bg-indigo-50 p-4 rounded-xl border border-indigo-100 mt-2">"${escapeHtml(entry.content)}"</p>`;
+                } else {
+                    contentHtml = `<div class="mt-2 bg-gray-50 p-2 rounded-xl border border-gray-200"><img src="${entry.content}" class="max-h-72 mx-auto rounded-lg bg-white"></div>`;
+                }
+
+                item.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <span class="text-2xl">${entry.authorAvatar}</span>
+                            <span class="font-bold text-gray-800">${escapeHtml(entry.authorName)}</span>
+                        </div>
+                        <span class="text-xs font-bold uppercase px-2.5 py-1 rounded-full ${entry.type === 'draw' ? 'bg-purple-100 text-purple-700' : 'bg-pink-100 text-pink-700'}">
+                            ${badgeText}
+                        </span>
+                    </div>
+                    ${contentHtml}
+                `;
+                feed.appendChild(item);
+            });
+
+            // Update Prev/Next button states
+            document.getElementById('btn-prev-album').disabled = state.currentAlbumIndex === 0;
+            document.getElementById('btn-next-album').disabled = state.currentAlbumIndex === state.players.length - 1;
+        }
+
+        // --- HTML5 CANVAS DRAWING ENGINE ---
+        function initCanvas() {
+            drawState.canvas = document.getElementById('drawing-canvas');
+            drawState.ctx = drawState.canvas.getContext('2d', { willReadFrequently: true });
+
+            // Populate color swatches
+            const palette = document.getElementById('color-palette');
+            COLORS.forEach((color, idx) => {
+                const swatch = document.createElement('button');
+                swatch.type = 'button';
+                swatch.style.backgroundColor = color;
+                swatch.className = `color-swatch w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 border-gray-300 shadow-sm ${idx === 0 ? 'active' : ''}`;
+                swatch.onclick = () => {
+                    drawState.isEraser = false;
+                    drawState.color = color;
+                    document.getElementById('tool-eraser').classList.remove('border-indigo-500', 'bg-indigo-100');
+                    document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+                    swatch.classList.add('active');
+                };
+                palette.appendChild(swatch);
+            });
+
+            // Pointer Events (Mouse + Touch unified)
+            const canvas = drawState.canvas;
+
+            const getCoords = (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                return {
+                    x: (clientX - rect.left) * (canvas.width / rect.width),
+                    y: (clientY - rect.top) * (canvas.height / rect.height)
+                };
+            };
+
+            const startStroke = (e) => {
+                if (state.hasSubmitted) return;
+                e.preventDefault();
+                saveCanvasHistory();
+                drawState.isDrawing = true;
+                const { x, y } = getCoords(e);
+                drawState.ctx.beginPath();
+                drawState.ctx.moveTo(x, y);
+                // Draw a single dot on tap
+                drawState.ctx.lineTo(x + 0.1, y + 0.1);
+                applyBrushStyle();
+                drawState.ctx.stroke();
+            };
+
+            const moveStroke = (e) => {
+                if (!drawState.isDrawing || state.hasSubmitted) return;
+                e.preventDefault();
+                const { x, y } = getCoords(e);
+                drawState.ctx.lineTo(x, y);
+                applyBrushStyle();
+                drawState.ctx.stroke();
+            };
+
+            const endStroke = () => {
+                if (!drawState.isDrawing) return;
+                drawState.isDrawing = false;
+                drawState.ctx.closePath();
+            };
+
+            canvas.addEventListener('mousedown', startStroke);
+            canvas.addEventListener('mousemove', moveStroke);
+            window.addEventListener('mouseup', endStroke);
+
+            canvas.addEventListener('touchstart', startStroke, { passive: false });
+            canvas.addEventListener('touchmove', moveStroke, { passive: false });
+            window.addEventListener('touchend', endStroke);
+
+            window.addEventListener('resize', () => {
+                if (state.phase === 'DRAW') resizeCanvas();
+            });
+        }
+
+        function applyBrushStyle() {
+            const ctx = drawState.ctx;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = drawState.brushSize;
+            ctx.strokeStyle = drawState.isEraser ? '#ffffff' : drawState.color;
+        }
+
+        function resizeCanvas() {
+            const canvas = drawState.canvas;
+            const parent = canvas.parentElement;
+            if (!parent || parent.clientWidth === 0) return;
+
+            // Preserve existing drawing on resize
+            const tempImg = drawState.ctx.getImageData(0, 0, canvas.width, canvas.height);
+            canvas.width = 800;
+            canvas.height = 600;
+            drawState.ctx.fillStyle = '#ffffff';
+            drawState.ctx.fillRect(0, 0, canvas.width, canvas.height);
+            if (tempImg.width > 0) {
+                drawState.ctx.putImageData(tempImg, 0, 0);
+            }
+        }
+
+        function saveCanvasHistory() {
+            if (drawState.history.length > 15) drawState.history.shift();
+            drawState.history.push(drawState.ctx.getImageData(0, 0, drawState.canvas.width, drawState.canvas.height));
+        }
+
+        function undoCanvas() {
+            if (drawState.history.length === 0 || state.hasSubmitted) return;
+            const prev = drawState.history.pop();
+            drawState.ctx.putImageData(prev, 0, 0);
+        }
+
+        function clearCanvas(skipHistory = false) {
+            if (state.hasSubmitted && !skipHistory) return;
+            if (!skipHistory) saveCanvasHistory();
+            drawState.ctx.fillStyle = '#ffffff';
+            drawState.ctx.fillRect(0, 0, drawState.canvas.width, drawState.canvas.height);
+        }
+
+        // --- EVENT BINDINGS ---
+        function bindEvents() {
+            // Landing
+            document.getElementById('btn-create-room').onclick = createRoom;
+            document.getElementById('btn-join-room').onclick = joinRoom;
+            document.getElementById('room-code-input').addEventListener('keyup', (e) => {
+                if (e.key === 'Enter') joinRoom();
+            });
+
+            // Handshake Modal (Serverless Wi-Fi Pairing)
+            document.getElementById('btn-copy-handshake').onclick = () => {
+                const input = document.getElementById('handshake-outgoing-code');
+                input.select();
+                document.execCommand('copy');
+                showToast('Copied Wi-Fi connection code!', 'success');
+            };
+            document.getElementById('btn-submit-handshake').onclick = completeHostHandshake;
+            document.getElementById('btn-cancel-handshake').onclick = () => {
+                if (state.pendingPeer && state.pendingPeer.pc) {
+                    state.pendingPeer.pc.close();
+                    state.pendingPeer = null;
+                }
+                document.getElementById('handshake-incoming-code').parentElement.classList.remove('hidden');
+                if (state.isHost) {
+                    showView('lobby');
+                } else {
+                    showView('landing');
+                }
+            };
+
+            // Lobby
+            document.getElementById('btn-add-wifi-device').onclick = startHostDevicePairing;
+            document.getElementById('btn-copy-code').onclick = () => {
+                const tempInput = document.createElement('input');
+                tempInput.value = state.roomCode;
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                document.execCommand('copy');
+                document.body.removeChild(tempInput);
+                showToast(`Copied room code: ${state.roomCode}`, 'success');
+            };
+
+            document.getElementById('setting-draw-time').onchange = (e) => {
+                if (!state.isHost) return;
+                state.settings.drawTime = parseInt(e.target.value);
+                broadcastLobbyState();
+            };
+
+            document.getElementById('setting-write-time').onchange = (e) => {
+                if (!state.isHost) return;
+                state.settings.writeTime = parseInt(e.target.value);
+                broadcastLobbyState();
+            };
+
+            document.getElementById('btn-start-game').onclick = startGame;
+            document.getElementById('btn-leave-lobby').onclick = resetToLanding;
+
+            // Write Screen
+            document.getElementById('btn-random-prompt').onclick = () => {
+                const rand = RANDOM_PROMPTS[Math.floor(Math.random() * RANDOM_PROMPTS.length)];
+                document.getElementById('prompt-input').value = rand;
+            };
+            document.getElementById('btn-submit-text').onclick = submitTextEntry;
+            document.getElementById('prompt-input').addEventListener('keyup', (e) => {
+                if (e.key === 'Enter') submitTextEntry();
+            });
+
+            // Draw Screen Tools
+            document.querySelectorAll('.brush-size-btn').forEach(btn => {
+                btn.onclick = () => {
+                    drawState.brushSize = parseInt(btn.dataset.size);
+                    document.querySelectorAll('.brush-size-btn').forEach(b => b.classList.replace('border-indigo-500', 'border-transparent'));
+                    btn.classList.replace('border-transparent', 'border-indigo-500');
+                };
+            });
+
+            document.getElementById('tool-eraser').onclick = (e) => {
+                drawState.isEraser = !drawState.isEraser;
+                const btn = e.currentTarget;
+                if (drawState.isEraser) {
+                    btn.classList.add('border-indigo-500', 'bg-indigo-100');
+                    document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+                } else {
+                    btn.classList.remove('border-indigo-500', 'bg-indigo-100');
+                }
+            };
+
+            document.getElementById('tool-undo').onclick = undoCanvas;
+            document.getElementById('tool-clear').onclick = () => clearCanvas(false);
+            document.getElementById('btn-submit-drawing').onclick = submitDrawingEntry;
+
+            // Album Screen
+            document.getElementById('btn-prev-album').onclick = () => {
+                if (state.currentAlbumIndex > 0) {
+                    state.currentAlbumIndex--;
+                    renderAlbumTabs();
+                    renderCurrentAlbumBook();
+                }
+            };
+
+            document.getElementById('btn-next-album').onclick = () => {
+                if (state.currentAlbumIndex < state.players.length - 1) {
+                    state.currentAlbumIndex++;
+                    renderAlbumTabs();
+                    renderCurrentAlbumBook();
+                }
+            };
+
+            document.getElementById('btn-play-again').onclick = () => {
+                if (!state.isHost) return;
+                state.players.forEach(p => p.ready = false);
+                enterLobby();
+                broadcastLobbyState();
+            };
+        }
+
+        function resetToLanding() {
+            clearInterval(state.timerInterval);
+            if (state.lanChannel) {
+                state.lanChannel.close();
+                state.lanChannel = null;
+            }
+            if (state.pendingPeer && state.pendingPeer.pc) {
+                state.pendingPeer.pc.close();
+                state.pendingPeer = null;
+            }
+            Object.values(state.connections).forEach(c => c.close && c.close());
+            if (state.hostConn && state.hostConn.close) {
+                state.hostConn.close();
+            }
+            state.connections = {};
+            state.hostConn = null;
+            state.players = [];
+            showView('landing');
+        }
+
+        function escapeHtml(unsafe) {
+            return unsafe
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+    </script>
+</body>
+</html>
