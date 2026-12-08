@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Gartic Local</title>
+    <title>Gartic Phone - Local Wi-Fi Edition</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- FontAwesome for Icons -->
@@ -395,105 +395,131 @@
         import { getFirestore, doc, setDoc, getDoc, updateDoc, deleteDoc, onSnapshot, collection, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         /**
-         * GARTIC PHONE - LOCAL WI-FI EDITION
-         * Uses a lightweight cloud signaling channel solely to exchange WebRTC handshakes
-         * and verify that both devices share the exact same Wi-Fi public IP address,
-         * while routing all actual gameplay and drawings over direct local Wi-Fi P2P.
+         * Extracts local Wi-Fi LAN IPv4 addresses (e.g. 192.168.1.x) from WebRTC SDP
+         * so we can verify both devices are on the same local Wi-Fi subnet without external APIs.
          */
+        function extractLocalSubnetPrefixes(sdp) {
+            const prefixes = new Set();
+            const lines = sdp.split('\r\n');
+            for (const line of lines) {
+                if (line.startsWith('a=candidate:') && line.includes(' typ host')) {
+                    const match = line.match(/(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}/);
+                    if (match && match[1]) {
+                        prefixes.add(match[1]);
+                    }
+                }
+            }
+            return Array.from(prefixes);
+        }
+
+        /**
+         * Filters SDP to strictly keep Local Wi-Fi (host) ICE candidates so all
+         * gameplay data travels directly over your local Wi-Fi router (LAN).
+         */
+        function filterLocalWifiSdp(desc) {
+            const lines = desc.sdp.split('\r\n');
+            const filtered = lines.filter(line => {
+                if (line.startsWith('a=candidate:')) {
+                    return line.includes(' typ host');
+                }
+                return true;
+            });
+            return { type: desc.type, sdp: filtered.join('\r\n') };
+        }
+
+        function gatherLocalCandidates(pc) {
+            return new Promise((resolve) => {
+                if (pc.iceGatheringState === 'complete') {
+                    resolve();
+                    return;
+                }
+                const timeout = setTimeout(resolve, 2000);
+                pc.onicegatheringstatechange = () => {
+                    if (pc.iceGatheringState === 'complete') {
+                        clearTimeout(timeout);
+                        resolve();
+                    }
+                };
+            });
+        }
 
         // --- FIREBASE SIGNALING SETUP ---
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
         const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'gartic-local-wifi';
         let db = null;
-        let auth = null;
         let authReadyPromise = null;
 
         if (firebaseConfig) {
-            const app = initializeApp(firebaseConfig);
-            db = getFirestore(app);
-            auth = getAuth(app);
+            const fbApp = initializeApp(firebaseConfig);
+            const auth = getAuth(fbApp);
+            db = getFirestore(fbApp);
             authReadyPromise = (async () => {
                 if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    await signInWithCustomToken(auth, __initial_auth_token);
+                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                    return cred.user;
                 } else {
-                    await signInAnonymously(auth);
+                    const cred = await signInAnonymously(auth);
+                    return cred.user;
                 }
-                return auth.currentUser;
-            })();
+            })().catch(err => {
+                console.error('Auth error:', err);
+                return null;
+            });
         }
 
-        // --- CONSTANTS & CONFIG ---
-        const AVATARS = ['🐶', '🐱', '🦊', '🐸', '🐼', '🐨', '🦁', '🐯', '🐙', '🦄', '🦖', '👽'];
+        // --- GAME CONSTANTS & STATE ---
+        const AVATARS = ['🐶', '🐱', '🦊', '🐸', '🐵', '🦁', '🐼', '🐨', '🦄', '🐙', '🦖', '🤖'];
         const COLORS = [
-            '#000000', '#6b7280', '#ffffff', '#ef4444', '#f97316', '#facc15', '#22c55e',
-            '#14b8a6', '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#78350f', '#fca5a5'
+            '#111827', '#6b7280', '#ffffff', '#ef4444', '#f97316', '#f59e0b', '#eab308',
+            '#22c55e', '#10b981', '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#ec4899'
         ];
         const RANDOM_PROMPTS = [
-            "A shark riding a unicycle",
-            "An alien eating spaghetti",
-            "A cat DJ at a nightclub",
-            "A penguin sun-bathing in Hawaii",
-            "A robot walking a tiny dog",
-            "A wizard casting a pizza spell",
-            "A dinosaur brushing its teeth",
-            "A ninja hiding behind a tiny cactus",
-            "A squirrel lifting heavy weights",
-            "An octopus playing four guitars"
+            'A cat riding a skateboard on Mars',
+            'An octopus playing four guitars at once',
+            'A penguin wearing a tuxedo at a fancy dinner',
+            'A T-Rex trying to make a bed',
+            'A wizard turning a frog into a cheeseburger',
+            'A robot walking a toaster on a leash',
+            'A giraffe stuck in a tiny sports car',
+            'A ninja sneaking past a sleeping dragon'
         ];
 
-        // --- GAME STATE ---
         const state = {
+            myId: 'player_' + Math.random().toString(36).substring(2, 10),
+            myName: '',
+            myAvatar: AVATARS[0],
             isHost: false,
             roomCode: '',
             wifiPublicIp: '',
-            myId: 'player-' + Math.random().toString(36).substring(2, 9),
-            myName: '',
-            myAvatar: AVATARS[0],
-            
-            // Connections & Signaling Listeners
-            connections: {}, // Host stores { peerId: { send: fn, close: fn } }
-            hostConn: null,  // Client stores { send: fn, close: fn }
+            players: [],
+            connections: {},
+            hostConn: null,
             unsubSignaling: [],
-            
-            // Synchronized Lobby & Game Data
-            players: [], // [{ id, name, avatar, isHost, ready }]
+            phase: 'LANDING',
             settings: {
                 drawTime: 60,
                 writeTime: 30
             },
-            
-            // Gameplay State
-            phase: 'LANDING', // LANDING, LOBBY, WRITE, DRAW, ALBUM
-            currentRound: 0,
-            totalRounds: 0,
-            books: {}, // Host stores { ownerId: [ { authorId, authorName, authorAvatar, type: 'text'|'draw', content } ] }
-            currentTask: null, // { bookOwnerId, type: 'text'|'draw', promptOrImage }
+            currentRound: 1,
+            totalRounds: 1,
+            books: {},
+            currentTask: null,
             hasSubmitted: false,
-            timerInterval: null,
             timeLeft: 0,
+            timerInterval: null,
             currentAlbumIndex: 0
         };
 
-        // --- DRAWING ENGINE STATE ---
         const drawState = {
             canvas: null,
             ctx: null,
             isDrawing: false,
-            color: '#000000',
+            color: COLORS[0],
             size: 4,
             isEraser: false,
-            history: [],
             lastX: 0,
-            lastY: 0
-        };
-
-        // --- DOM ELEMENTS ---
-        const views = {
-            landing: document.getElementById('view-landing'),
-            lobby: document.getElementById('view-lobby'),
-            write: document.getElementById('view-write'),
-            draw: document.getElementById('view-draw'),
-            album: document.getElementById('view-album')
+            lastY: 0,
+            history: []
         };
 
         // --- INITIALIZATION ---
@@ -503,16 +529,37 @@
             bindEvents();
         });
 
+        function initAvatarSelector() {
+            const container = document.getElementById('avatar-selector');
+            container.innerHTML = '';
+            AVATARS.forEach((emoji, idx) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.textContent = emoji;
+                btn.className = `text-2xl sm:text-3xl p-2 rounded-xl border-2 transition shrink-0 ${
+                    idx === 0 ? 'bg-indigo-600 border-indigo-700 scale-110 shadow' : 'bg-white border-indigo-100 hover:bg-indigo-100'
+                }`;
+                btn.onclick = () => {
+                    state.myAvatar = emoji;
+                    Array.from(container.children).forEach(child => {
+                        child.className = 'text-2xl sm:text-3xl p-2 rounded-xl border-2 transition shrink-0 bg-white border-indigo-100 hover:bg-indigo-100';
+                    });
+                    btn.className = 'text-2xl sm:text-3xl p-2 rounded-xl border-2 transition shrink-0 bg-indigo-600 border-indigo-700 scale-110 shadow';
+                };
+                container.appendChild(btn);
+            });
+        }
+
         function showToast(message, type = 'info') {
             const container = document.getElementById('toast-container');
             const toast = document.createElement('div');
-            const colors = {
+            const bgColors = {
                 info: 'bg-indigo-900 text-white border-indigo-400',
                 success: 'bg-green-600 text-white border-green-300',
-                warning: 'bg-yellow-500 text-indigo-950 border-yellow-200',
+                warning: 'bg-amber-500 text-indigo-950 border-amber-200',
                 error: 'bg-red-600 text-white border-red-300'
             };
-            toast.className = `${colors[type]} px-4 py-3 rounded-xl shadow-xl border-2 font-bold text-sm text-center animate-pop`;
+            toast.className = `${bgColors[type] || bgColors.info} px-4 py-3 rounded-2xl shadow-xl border-2 font-bold text-sm text-center animate-pop`;
             toast.textContent = message;
             container.appendChild(toast);
             setTimeout(() => {
@@ -523,93 +570,20 @@
         }
 
         function showView(viewName) {
-            Object.values(views).forEach(v => v.classList.add('hidden'));
-            views[viewName].classList.remove('hidden');
             state.phase = viewName.toUpperCase();
-        }
-
-        function initAvatarSelector() {
-            const container = document.getElementById('avatar-selector');
-            AVATARS.forEach((avatar, idx) => {
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = `text-2xl sm:text-3xl p-2 rounded-xl transition transform hover:scale-110 ${idx === 0 ? 'bg-indigo-600 shadow-md scale-110' : 'bg-white hover:bg-indigo-100'}`;
-                btn.textContent = avatar;
-                btn.onclick = () => {
-                    state.myAvatar = avatar;
-                    Array.from(container.children).forEach(c => {
-                        c.className = 'text-2xl sm:text-3xl p-2 rounded-xl transition transform hover:scale-110 bg-white hover:bg-indigo-100';
-                    });
-                    btn.className = 'text-2xl sm:text-3xl p-2 rounded-xl transition transform scale-110 bg-indigo-600 shadow-md';
-                };
-                container.appendChild(btn);
+            ['landing', 'lobby', 'write', 'draw', 'album'].forEach(v => {
+                document.getElementById(`view-${v}`).classList.add('hidden');
             });
+            document.getElementById(`view-${viewName}`).classList.remove('hidden');
         }
 
-        // --- SAME WI-FI VERIFICATION & 4-LETTER WEBRTC SIGNALING ---
         function generateRoomCode() {
-            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+            const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
             let code = '';
             for (let i = 0; i < 4; i++) {
-                code += chars.charAt(Math.floor(Math.random() * chars.length));
+                code += letters.charAt(Math.floor(Math.random() * letters.length));
             }
             return code;
-        }
-
-        /**
-         * Fetches the device's Wi-Fi network public IP so we can strictly enforce
-         * that only players on the same Wi-Fi router can join the room.
-         */
-        async function detectWifiNetworkId() {
-            const endpoints = [
-                'https://api.ipify.org?format=json',
-                'https://api64.ipify.org?format=json'
-            ];
-            for (const url of endpoints) {
-                try {
-                    const controller = new AbortController();
-                    const timer = setTimeout(() => controller.abort(), 3000);
-                    const res = await fetch(url, { signal: controller.signal });
-                    clearTimeout(timer);
-                    if (res.ok) {
-                        const data = await res.json();
-                        if (data && data.ip) return data.ip.trim();
-                    }
-                } catch (e) {
-                    // Try fallback endpoint
-                }
-            }
-            return 'local-lan-fallback';
-        }
-
-        /**
-         * Filters SDP to strictly keep Local Wi-Fi (host) ICE candidates so all
-         * gameplay data travels directly over your local Wi-Fi router (LAN).
-         */
-        function filterLocalWifiSdp(desc) {
-            const localLines = desc.sdp.split('\r\n').filter(line => {
-                if (line.startsWith('a=candidate:')) {
-                    return line.includes(' typ host');
-                }
-                return true;
-            });
-            return { type: desc.type, sdp: localLines.join('\r\n') };
-        }
-
-        function gatherLocalCandidates(pc) {
-            return new Promise((resolve) => {
-                if (pc.iceGatheringState === 'complete') {
-                    resolve();
-                    return;
-                }
-                const timeout = setTimeout(resolve, 1200);
-                pc.onicegatheringstatechange = () => {
-                    if (pc.iceGatheringState === 'complete') {
-                        clearTimeout(timeout);
-                        resolve();
-                    }
-                };
-            });
         }
 
         async function createRoom() {
@@ -619,14 +593,23 @@
                 return;
             }
 
-            setConnectingUI(true, 'Verifying your Wi-Fi network...');
+            setConnectingUI(true, 'Creating local Wi-Fi room...');
             try {
                 const user = authReadyPromise ? await authReadyPromise : null;
                 if (!db || !user) {
-                    throw new Error('Network signaling unavailable.');
+                    throw new Error('Signaling service unavailable.');
                 }
 
-                state.wifiPublicIp = await detectWifiNetworkId();
+                // Probe local network interfaces via WebRTC to identify Wi-Fi LAN subnet
+                const probePc = new RTCPeerConnection({ iceServers: [] });
+                probePc.createDataChannel('probe');
+                const probeOffer = await probePc.createOffer();
+                await probePc.setLocalDescription(probeOffer);
+                await gatherLocalCandidates(probePc);
+                const hostSubnets = extractLocalSubnetPrefixes(probePc.localDescription.sdp);
+                probePc.close();
+
+                state.wifiPublicIp = hostSubnets.join(',') || 'local-mdns';
                 state.myName = nameInput;
                 state.isHost = true;
                 state.roomCode = generateRoomCode();
@@ -638,12 +621,12 @@
                     ready: false
                 }];
 
-                // Register room on signaling service with Wi-Fi IP lock
+                // Register room on signaling service with local Wi-Fi subnet lock
                 const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'gartic_rooms', state.roomCode);
                 await setDoc(roomDocRef, {
                     roomCode: state.roomCode,
                     hostId: state.myId,
-                    wifiIp: state.wifiPublicIp,
+                    wifiSubnets: hostSubnets,
                     createdAt: Date.now()
                 });
 
@@ -652,8 +635,9 @@
                 enterLobby();
                 showToast(`Room ${state.roomCode} ready! Share the 4-letter code with friends on your Wi-Fi.`, 'success');
             } catch (err) {
+                console.error(err);
                 setConnectingUI(false);
-                showToast('Could not create room. Check your Wi-Fi connection and try again.', 'error');
+                showToast('Could not create room. Please refresh and try again.', 'error');
             }
         }
 
@@ -677,13 +661,21 @@
 
                     const signalDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'gartic_signals', signalId);
 
-                    // Enforce Same-WiFi restriction
-                    if (data.wifiIp !== state.wifiPublicIp) {
-                        await updateDoc(signalDocRef, {
-                            status: 'REJECTED',
-                            reason: 'Different Wi-Fi network detected! Connect to the same Wi-Fi as the host.'
-                        });
-                        return;
+                    // Enforce Same-WiFi LAN subnet check when explicit IPv4 candidates are exposed
+                    const hostSubnets = state.wifiPublicIp && state.wifiPublicIp !== 'local-mdns'
+                        ? state.wifiPublicIp.split(',')
+                        : [];
+                    const joinerSubnets = Array.isArray(data.wifiSubnets) ? data.wifiSubnets : [];
+
+                    if (hostSubnets.length > 0 && joinerSubnets.length > 0) {
+                        const sharesWifiSubnet = joinerSubnets.some(sub => hostSubnets.includes(sub));
+                        if (!sharesWifiSubnet) {
+                            await updateDoc(signalDocRef, {
+                                status: 'REJECTED',
+                                reason: 'Different Wi-Fi network detected! Connect to the same Wi-Fi as the host.'
+                            });
+                            return;
+                        }
                     }
 
                     if (state.phase !== 'LOBBY') {
@@ -717,7 +709,6 @@
                                     },
                                     close: () => pc.close()
                                 };
-                                // Clean up handshake signal once P2P Wi-Fi link is active
                                 deleteDoc(signalDocRef).catch(() => {});
                             };
 
@@ -771,15 +762,15 @@
             state.isHost = false;
             state.roomCode = roomCode;
 
-            setConnectingUI(true, `Checking Wi-Fi network & finding room ${roomCode}...`);
+            setConnectingUI(true, `Finding Wi-Fi room ${roomCode}...`);
 
             try {
                 const user = authReadyPromise ? await authReadyPromise : null;
                 if (!db || !user) {
-                    throw new Error('Network signaling unavailable.');
+                    throw new Error('Signaling service unavailable.');
                 }
 
-                // 1. Verify Room Exists & Check Same Wi-Fi IP
+                // 1. Verify Room Exists
                 const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'gartic_rooms', roomCode);
                 const roomSnap = await getDoc(roomDocRef);
 
@@ -790,13 +781,6 @@
                 }
 
                 const roomData = roomSnap.data();
-                state.wifiPublicIp = await detectWifiNetworkId();
-
-                if (roomData.wifiIp !== state.wifiPublicIp) {
-                    setConnectingUI(false);
-                    showToast('Access Denied: You must be on the exact same Wi-Fi network as the Host!', 'error');
-                    return;
-                }
 
                 // 2. Establish Direct Local Wi-Fi WebRTC Connection
                 setConnectingUI(true, `Linking directly over Wi-Fi to ${roomCode}...`);
@@ -809,7 +793,7 @@
                         pc.close();
                         cleanupSignalingListeners();
                         setConnectingUI(false);
-                        showToast('Connection timed out. Make sure both devices are on the same Wi-Fi.', 'error');
+                        showToast('Could not reach host on Wi-Fi. Make sure both devices are on the same Wi-Fi network!', 'error');
                     }
                 }, 10000);
 
@@ -852,6 +836,20 @@
                 await pc.setLocalDescription(offer);
                 await gatherLocalCandidates(pc);
                 const localOffer = filterLocalWifiSdp(pc.localDescription);
+                const joinerSubnets = extractLocalSubnetPrefixes(localOffer.sdp);
+
+                // Quick local subnet check if both devices expose IPv4 LAN addresses
+                const hostSubnets = Array.isArray(roomData.wifiSubnets) ? roomData.wifiSubnets : [];
+                if (hostSubnets.length > 0 && joinerSubnets.length > 0) {
+                    const sharesWifiSubnet = joinerSubnets.some(sub => hostSubnets.includes(sub));
+                    if (!sharesWifiSubnet) {
+                        clearTimeout(connectTimeout);
+                        pc.close();
+                        setConnectingUI(false);
+                        showToast('Access Denied: You must be on the exact same Wi-Fi network as the Host!', 'error');
+                        return;
+                    }
+                }
 
                 const signalsCol = collection(db, 'artifacts', appId, 'public', 'data', 'gartic_signals');
                 const signalDocRef = await addDoc(signalsCol, {
@@ -859,7 +857,7 @@
                     type: 'OFFER',
                     status: 'PENDING',
                     senderId: state.myId,
-                    wifiIp: state.wifiPublicIp,
+                    wifiSubnets: joinerSubnets,
                     offerSdp: JSON.stringify(localOffer),
                     createdAt: Date.now()
                 });
@@ -884,25 +882,28 @@
 
                 state.unsubSignaling.push(unsub);
             } catch (err) {
+                console.error(err);
                 setConnectingUI(false);
-                showToast('Connection error. Make sure you are connected to Wi-Fi.', 'error');
+                showToast('Connection error. Please refresh and try again.', 'error');
             }
         }
 
         function cleanupSignalingListeners() {
-            state.unsubSignaling.forEach(unsub => unsub());
+            state.unsubSignaling.forEach(fn => {
+                try { fn(); } catch (e) {}
+            });
             state.unsubSignaling = [];
         }
 
-        function setConnectingUI(isLoading, text = '') {
+        function setConnectingUI(isConnecting, text = 'Connecting...') {
             const statusDiv = document.getElementById('connection-status');
             const statusText = document.getElementById('status-text');
             const btnCreate = document.getElementById('btn-create-room');
             const btnJoin = document.getElementById('btn-join-room');
 
-            if (isLoading) {
-                statusDiv.classList.remove('hidden');
+            if (isConnecting) {
                 statusText.textContent = text;
+                statusDiv.classList.remove('hidden');
                 btnCreate.disabled = true;
                 btnJoin.disabled = true;
             } else {
@@ -912,108 +913,75 @@
             }
         }
 
-        // --- HOST NETWORK HANDLERS ---
-        function broadcastToClients(payload) {
-            Object.values(state.connections).forEach(conn => {
-                if (conn.open) {
-                    conn.send(payload);
+        // --- HOST & CLIENT NETWORK HANDLERS ---
+        function handleHostIncomingData(peerId, data) {
+            if (data.type === 'JOIN_REQUEST') {
+                if (state.phase !== 'LOBBY') {
+                    sendToPeer(peerId, { type: 'ERROR', message: 'Game already in progress!' });
+                    return;
                 }
-            });
-        }
+                if (state.players.length >= 12) {
+                    sendToPeer(peerId, { type: 'ERROR', message: 'Room is full!' });
+                    return;
+                }
 
-        function handleHostIncomingData(senderPeerId, data) {
-            switch (data.type) {
-                case 'JOIN_REQUEST':
-                    if (state.phase !== 'LOBBY') {
-                        state.connections[senderPeerId]?.send({ type: 'ERROR', message: 'Game already in progress!' });
-                        return;
-                    }
-                    if (state.players.length >= 12) {
-                        state.connections[senderPeerId]?.send({ type: 'ERROR', message: 'Room is full (Max 12 players)!' });
-                        return;
-                    }
-                    // Add player
+                const existingIdx = state.players.findIndex(p => p.id === data.player.id);
+                if (existingIdx === -1) {
                     state.players.push({
-                        id: senderPeerId,
+                        id: data.player.id,
                         name: data.player.name,
                         avatar: data.player.avatar,
                         isHost: false,
                         ready: false
                     });
-                    // Confirm join to sender & sync everyone
-                    state.connections[senderPeerId]?.send({
-                        type: 'JOIN_ACCEPTED',
-                        roomCode: state.roomCode,
-                        players: state.players,
-                        settings: state.settings
-                    });
-                    broadcastToClients({
-                        type: 'LOBBY_UPDATE',
-                        players: state.players,
-                        settings: state.settings
-                    });
-                    updateLobbyUI();
                     showToast(`${data.player.name} joined over Wi-Fi!`, 'success');
-                    break;
-
-                case 'SUBMIT_TURN':
-                    recordPlayerSubmission(senderPeerId, data.content);
-                    break;
+                }
+                broadcastLobbyState();
+            } else if (data.type === 'SUBMIT_ENTRY') {
+                recordPlayerSubmission(data.playerId, data.content);
             }
         }
 
         function handleHostPeerDisconnect(peerId) {
-            const disconnectedPlayer = state.players.find(p => p.id === peerId);
             delete state.connections[peerId];
-            state.players = state.players.filter(p => p.id !== peerId);
+            const leavingPlayer = state.players.find(p => p.id === peerId);
+            if (!leavingPlayer) return;
 
-            if (disconnectedPlayer) {
-                showToast(`${disconnectedPlayer.name} left the game.`, 'warning');
-            }
+            state.players = state.players.filter(p => p.id !== peerId);
+            showToast(`${leavingPlayer.name} left the Wi-Fi room.`, 'warning');
 
             if (state.phase === 'LOBBY') {
-                broadcastToClients({
-                    type: 'LOBBY_UPDATE',
-                    players: state.players,
-                    settings: state.settings
-                });
-                updateLobbyUI();
+                broadcastLobbyState();
             } else if (state.phase === 'WRITE' || state.phase === 'DRAW') {
-                checkAllPlayersSubmitted();
+                checkRoundCompletion();
             }
         }
 
-        // --- CLIENT NETWORK HANDLERS ---
         function handleClientIncomingData(data) {
             switch (data.type) {
-                case 'ERROR':
-                    showToast(data.message, 'error');
-                    resetToLanding();
-                    break;
-
-                case 'JOIN_ACCEPTED':
-                    state.roomCode = data.roomCode;
-                    state.players = data.players;
-                    state.settings = data.settings;
-                    enterLobby();
-                    showToast('Connected to Wi-Fi room!', 'success');
-                    break;
-
                 case 'LOBBY_UPDATE':
                     state.players = data.players;
                     state.settings = data.settings;
-                    updateLobbyUI();
+                    if (state.phase !== 'LOBBY') {
+                        enterLobby();
+                    } else {
+                        renderLobby();
+                    }
                     break;
 
                 case 'START_ROUND':
-                    startClientRound(data);
+                    state.currentRound = data.round;
+                    state.totalRounds = data.totalRounds;
+                    state.players = data.players;
+                    state.hasSubmitted = false;
+                    startRoundUI(data.roundType, data.task, data.timeLimit);
                     break;
 
                 case 'SUBMISSION_PROGRESS':
-                    updateSubmissionCounter(data.readyCount, data.totalCount);
+                    updateSubmissionProgressUI(data.readyCount, data.totalCount);
                     break;
 
-                case 'GAME_OVER':
+                case 'SHOW_ALBUM':
                     state.books = data.books;
                     state.players = data.players;
                     enterAlbumView();
@@ -1023,18 +991,72 @@
                     state.players = data.players;
                     enterLobby();
                     break;
+
+                case 'ERROR':
+                    showToast(data.message, 'error');
+                    resetToLanding();
+                    break;
             }
+        }
+
+        function sendToPeer(peerId, payload) {
+            const conn = state.connections[peerId];
+            if (conn && conn.open) {
+                conn.send(payload);
+            }
+        }
+
+        function broadcastToAll(payload) {
+            Object.values(state.connections).forEach(conn => {
+                if (conn.open) conn.send(payload);
+            });
+        }
+
+        function broadcastLobbyState() {
+            renderLobby();
+            broadcastToAll({
+                type: 'LOBBY_UPDATE',
+                players: state.players,
+                settings: state.settings
+            });
         }
 
         // --- LOBBY LOGIC ---
         function enterLobby() {
+            clearInterval(state.timerInterval);
             showView('lobby');
             document.getElementById('display-room-code').textContent = state.roomCode;
-            
+            renderLobby();
+        }
+
+        function renderLobby() {
+            const list = document.getElementById('lobby-player-list');
+            list.innerHTML = '';
+            document.getElementById('player-count').textContent = `${state.players.length} / 12`;
+
+            state.players.forEach(p => {
+                const card = document.createElement('div');
+                card.className = 'flex items-center justify-between bg-white p-3 rounded-xl border-2 border-indigo-100 shadow-sm';
+                card.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <span class="text-2xl">${p.avatar}</span>
+                        <div>
+                            <div class="font-bold text-gray-800 leading-tight">${escapeHtml(p.name)} ${p.id === state.myId ? '<span class="text-xs text-indigo-500">(You)</span>' : ''}</div>
+                            <span class="text-xs text-green-600 font-semibold"><i class="fa-solid fa-wifi"></i> Connected</span>
+                        </div>
+                    </div>
+                    ${p.isHost ? '<span class="bg-yellow-400 text-indigo-950 text-xs font-black px-2.5 py-1 rounded-lg"><i class="fa-solid fa-crown mr-1"></i>HOST</span>' : ''}
+                `;
+                list.appendChild(card);
+            });
+
             const startBtn = document.getElementById('btn-start-game');
             const waitMsg = document.getElementById('waiting-for-host-msg');
             const drawSelect = document.getElementById('setting-draw-time');
             const writeSelect = document.getElementById('setting-write-time');
+
+            drawSelect.value = state.settings.drawTime;
+            writeSelect.value = state.settings.writeTime;
 
             if (state.isHost) {
                 startBtn.classList.remove('hidden');
@@ -1047,244 +1069,172 @@
                 drawSelect.disabled = true;
                 writeSelect.disabled = true;
             }
-
-            updateLobbyUI();
         }
 
-        function updateLobbyUI() {
-            const list = document.getElementById('lobby-player-list');
-            const countBadge = document.getElementById('player-count');
-            countBadge.textContent = `${state.players.length} / 12`;
+        function resetToLanding() {
+            clearInterval(state.timerInterval);
+            cleanupSignalingListeners();
+            if (state.isHost && state.roomCode && db) {
+                deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'gartic_rooms', state.roomCode)).catch(() => {});
+            }
+            Object.values(state.connections).forEach(c => c.close());
+            if (state.hostConn) state.hostConn.close();
 
-            // Sync settings dropdowns
-            document.getElementById('setting-draw-time').value = state.settings.drawTime;
-            document.getElementById('setting-write-time').value = state.settings.writeTime;
-
-            list.innerHTML = '';
-            state.players.forEach(p => {
-                const card = document.createElement('div');
-                card.className = 'flex items-center justify-between bg-white p-3 rounded-xl border-2 border-indigo-100 shadow-sm';
-                card.innerHTML = `
-                    <div class="flex items-center gap-3">
-                        <span class="text-2xl bg-indigo-50 w-10 h-10 flex items-center justify-center rounded-lg">${p.avatar}</span>
-                        <div>
-                            <p class="font-bold text-gray-800 leading-tight">${escapeHTML(p.name)} ${p.id === state.myId ? '<span class="text-xs text-indigo-500">(You)</span>' : ''}</p>
-                            <span class="text-xs font-semibold ${p.isHost ? 'text-amber-600' : 'text-gray-400'}">
-                                ${p.isHost ? '<i class="fa-solid fa-crown mr-1"></i>Host' : 'Player'}
-                            </span>
-                        </div>
-                    </div>
-                `;
-                list.appendChild(card);
-            });
+            state.connections = {};
+            state.hostConn = null;
+            state.players = [];
+            state.isHost = false;
+            state.roomCode = '';
+            showView('landing');
         }
 
-        // --- TELEPHONE GAME ENGINE (HOST AUTHORITY) ---
-        function startGameAsHost() {
+        // --- TELEPHONE GAME ENGINE (HOST-AUTHORITATIVE) ---
+        function startGame() {
             if (!state.isHost) return;
             if (state.players.length < 2) {
-                showToast('You need at least 2 players on Wi-Fi to start!', 'warning');
+                showToast('Need at least 2 players on Wi-Fi to start!', 'warning');
                 return;
             }
 
-            // Initialize empty books for each player
-            state.books = {};
-            state.players.forEach(p => {
-                state.books[p.id] = [];
-            });
+            state.settings.drawTime = parseInt(document.getElementById('setting-draw-time').value, 10);
+            state.settings.writeTime = parseInt(document.getElementById('setting-write-time').value, 10);
 
             state.totalRounds = state.players.length;
             state.currentRound = 1;
-            advanceHostRound();
+            state.books = {};
+
+            state.players.forEach(p => {
+                state.books[p.id] = {
+                    ownerId: p.id,
+                    ownerName: p.name,
+                    ownerAvatar: p.avatar,
+                    entries: []
+                };
+            });
+
+            dispatchRound(1);
         }
 
-        function advanceHostRound() {
-            const numPlayers = state.players.length;
-            const roundIdx = state.currentRound - 1;
-            // Odd rounds (1, 3, 5...) are WRITE/GUESS; Even rounds (2, 4, 6...) are DRAW
-            const roundType = (state.currentRound % 2 === 1) ? 'WRITE' : 'DRAW';
-            const duration = (roundType === 'WRITE') ? state.settings.writeTime : state.settings.drawTime;
-
-            // Reset player ready flags
+        function dispatchRound(roundNum) {
+            state.currentRound = roundNum;
             state.players.forEach(p => p.ready = false);
+            state.hasSubmitted = false;
 
-            // Assign each player a book based on circular shift
-            state.players.forEach((player, playerIdx) => {
-                const bookOwnerIdx = (playerIdx + roundIdx) % numPlayers;
-                const bookOwnerId = state.players[bookOwnerIdx].id;
-                const bookEntries = state.books[bookOwnerId];
-                const lastEntry = bookEntries.length > 0 ? bookEntries[bookEntries.length - 1] : null;
+            const isWriteRound = (roundNum % 2 === 1);
+            const roundType = isWriteRound ? 'WRITE' : 'DRAW';
+            const timeLimit = isWriteRound ? state.settings.writeTime : state.settings.drawTime;
+            const n = state.players.length;
 
-                const taskPayload = {
-                    type: 'START_ROUND',
-                    round: state.currentRound,
-                    totalRounds: state.totalRounds,
-                    roundType: roundType,
-                    duration: duration,
-                    bookOwnerId: bookOwnerId,
+            state.players.forEach((player, idx) => {
+                const bookOwnerIdx = (idx - (roundNum - 1) + n) % n;
+                const bookOwner = state.players[bookOwnerIdx];
+                const book = state.books[bookOwner.id];
+                const lastEntry = book.entries.length > 0 ? book.entries[book.entries.length - 1] : null;
+
+                const task = {
+                    bookOwnerId: bookOwner.id,
+                    isInitialPrompt: roundNum === 1,
                     previousContent: lastEntry ? lastEntry.content : null
                 };
 
                 if (player.id === state.myId) {
-                    startClientRound(taskPayload);
+                    startRoundUI(roundType, task, timeLimit);
                 } else {
-                    state.connections[player.id]?.send(taskPayload);
-                }
-            });
-
-            broadcastSubmissionProgress();
-        }
-
-        function recordPlayerSubmission(playerId, content) {
-            const playerIndex = state.players.findIndex(p => p.id === playerId);
-            if (playerIndex === -1) return;
-
-            const player = state.players[playerIndex];
-            if (player.ready) return; // Prevent double submission
-
-            player.ready = true;
-            const numPlayers = state.players.length;
-            const roundIdx = state.currentRound - 1;
-            const bookOwnerIdx = (playerIndex + roundIdx) % numPlayers;
-            const bookOwnerId = state.players[bookOwnerIdx].id;
-
-            const entryType = (state.currentRound % 2 === 1) ? 'text' : 'draw';
-            state.books[bookOwnerId].push({
-                authorId: player.id,
-                authorName: player.name,
-                authorAvatar: player.avatar,
-                type: entryType,
-                content: content
-            });
-
-            broadcastSubmissionProgress();
-            checkAllPlayersSubmitted();
-        }
-
-        function broadcastSubmissionProgress() {
-            const readyCount = state.players.filter(p => p.ready).length;
-            const totalCount = state.players.length;
-            updateSubmissionCounter(readyCount, totalCount);
-            broadcastToClients({
-                type: 'SUBMISSION_PROGRESS',
-                readyCount,
-                totalCount
-            });
-        }
-
-        function checkAllPlayersSubmitted() {
-            const allReady = state.players.every(p => p.ready);
-            if (allReady) {
-                clearInterval(state.timerInterval);
-                if (state.currentRound < state.totalRounds) {
-                    state.currentRound++;
-                    advanceHostRound();
-                } else {
-                    // Game Over -> Show Album
-                    broadcastToClients({
-                        type: 'GAME_OVER',
-                        books: state.books,
-                        players: state.players
+                    sendToPeer(player.id, {
+                        type: 'START_ROUND',
+                        round: roundNum,
+                        totalRounds: state.totalRounds,
+                        players: state.players,
+                        roundType: roundType,
+                        task: task,
+                        timeLimit: timeLimit
                     });
-                    enterAlbumView();
                 }
-            }
+            });
+
+            updateSubmissionProgressUI(0, state.players.length);
         }
 
-        // --- CLIENT ROUND EXECUTION ---
-        function startClientRound(data) {
-            state.currentRound = data.round;
-            state.totalRounds = data.totalRounds;
-            state.currentTask = data;
-            state.hasSubmitted = false;
-            state.timeLeft = data.duration;
-
+        function startRoundUI(roundType, task, timeLimit) {
             clearInterval(state.timerInterval);
+            state.currentTask = task;
+            state.hasSubmitted = false;
+            state.timeLeft = timeLimit;
 
-            if (data.roundType === 'WRITE') {
-                setupWriteView(data);
+            if (roundType === 'WRITE') {
+                showView('write');
+                document.getElementById('write-round-badge').textContent = `Round ${state.currentRound} / ${state.totalRounds}`;
+                document.getElementById('write-timer').textContent = state.timeLeft;
+
+                const promptInput = document.getElementById('prompt-input');
+                const submitBtn = document.getElementById('btn-submit-text');
+                const prevDrawContainer = document.getElementById('previous-drawing-container');
+                const prevDrawImg = document.getElementById('previous-drawing-img');
+                const instruction = document.getElementById('write-instruction');
+                const randomBtn = document.getElementById('btn-random-prompt');
+
+                promptInput.value = '';
+                promptInput.disabled = false;
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fa-solid fa-check mr-2"></i> Done!';
+
+                if (task.isInitialPrompt) {
+                    instruction.textContent = 'Write a funny prompt to start!';
+                    prevDrawContainer.classList.add('hidden');
+                    randomBtn.classList.remove('hidden');
+                } else {
+                    instruction.textContent = 'What did this person draw?';
+                    prevDrawImg.src = task.previousContent;
+                    prevDrawContainer.classList.remove('hidden');
+                    randomBtn.classList.add('hidden');
+                }
             } else {
-                setupDrawView(data);
+                showView('draw');
+                document.getElementById('draw-round-badge').textContent = `Round ${state.currentRound} / ${state.totalRounds}`;
+                document.getElementById('draw-timer').textContent = state.timeLeft;
+                document.getElementById('prompt-to-draw').textContent = task.previousContent || 'Draw anything!';
+
+                const submitBtn = document.getElementById('btn-submit-drawing');
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fa-solid fa-check mr-2"></i> Done Drawing!';
+
+                resizeCanvas();
+                clearCanvas(false);
+                drawState.history = [];
+                saveCanvasHistory();
             }
 
-            // Start countdown timer
-            updateTimerDisplay(data.roundType, state.timeLeft);
             state.timerInterval = setInterval(() => {
                 state.timeLeft--;
-                updateTimerDisplay(data.roundType, Math.max(0, state.timeLeft));
+                const timerEl = document.getElementById(roundType === 'WRITE' ? 'write-timer' : 'draw-timer');
+                if (timerEl) timerEl.textContent = Math.max(0, state.timeLeft);
 
                 if (state.timeLeft <= 0) {
                     clearInterval(state.timerInterval);
                     if (!state.hasSubmitted) {
-                        autoSubmitCurrentTurn();
+                        autoSubmitCurrentTask(roundType);
                     }
                 }
             }, 1000);
         }
 
-        function updateTimerDisplay(roundType, seconds) {
+        function autoSubmitCurrentTask(roundType) {
             if (roundType === 'WRITE') {
-                document.getElementById('write-timer').textContent = seconds;
+                const val = document.getElementById('prompt-input').value.trim();
+                submitTextEntry(val || RANDOM_PROMPTS[Math.floor(Math.random() * RANDOM_PROMPTS.length)]);
             } else {
-                document.getElementById('draw-timer').textContent = seconds;
+                submitDrawingEntry();
             }
         }
 
-        function updateSubmissionCounter(ready, total) {
-            const text = `${ready}/${total} Ready`;
-            document.getElementById('write-submitted-count').textContent = text;
-            document.getElementById('draw-submitted-count').textContent = text;
-        }
-
-        function setupWriteView(data) {
-            showView('write');
-            document.getElementById('write-round-badge').textContent = `Round ${data.round} / ${data.totalRounds}`;
-            const promptInput = document.getElementById('prompt-input');
-            const submitBtn = document.getElementById('btn-submit-text');
-            const prevContainer = document.getElementById('previous-drawing-container');
-            const randomBtn = document.getElementById('btn-random-prompt');
-
-            promptInput.value = '';
-            promptInput.disabled = false;
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = '<i class="fa-solid fa-check mr-2"></i> Done!';
-
-            if (data.round === 1 || !data.previousContent) {
-                document.getElementById('write-instruction').textContent = 'Write a funny sentence!';
-                prevContainer.classList.add('hidden');
-                randomBtn.classList.remove('hidden');
-                promptInput.placeholder = 'e.g. A dinosaur eating pizza on the moon...';
-            } else {
-                document.getElementById('write-instruction').textContent = 'Describe what you see!';
-                prevContainer.classList.remove('hidden');
-                randomBtn.classList.add('hidden');
-                document.getElementById('previous-drawing-img').src = data.previousContent;
-                promptInput.placeholder = 'Type your guess here...';
-            }
-        }
-
-        function setupDrawView(data) {
-            showView('draw');
-            document.getElementById('draw-round-badge').textContent = `Round ${data.round} / ${data.totalRounds}`;
-            document.getElementById('prompt-to-draw').textContent = data.previousContent || 'Draw anything crazy!';
-            
-            const submitBtn = document.getElementById('btn-submit-drawing');
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = '<i class="fa-solid fa-check mr-2"></i> Done Drawing!';
-
-            resizeCanvas();
-            clearCanvas(false);
-            drawState.history = [];
-            saveCanvasSnapshot();
-        }
-
-        function submitTextTurn() {
+        function submitTextEntry(forcedText = null) {
             if (state.hasSubmitted) return;
             const input = document.getElementById('prompt-input');
-            let text = input.value.trim();
+            const text = forcedText !== null ? forcedText : input.value.trim();
+
             if (!text) {
-                text = RANDOM_PROMPTS[Math.floor(Math.random() * RANDOM_PROMPTS.length)];
-                input.value = text;
+                showToast('Please write something first!', 'warning');
+                return;
             }
 
             state.hasSubmitted = true;
@@ -1293,194 +1243,97 @@
             btn.disabled = true;
             btn.innerHTML = '<i class="fa-solid fa-hourglass-half mr-2"></i> Waiting for others...';
 
-            sendTurnPayload(text);
+            sendSubmissionToHost(text);
         }
 
-        function submitDrawTurn() {
+        function submitDrawingEntry() {
             if (state.hasSubmitted) return;
             state.hasSubmitted = true;
+
             const btn = document.getElementById('btn-submit-drawing');
             btn.disabled = true;
             btn.innerHTML = '<i class="fa-solid fa-hourglass-half mr-2"></i> Waiting for others...';
 
-            const dataUrl = drawState.canvas.toDataURL('image/png');
-            sendTurnPayload(dataUrl);
+            const dataUrl = drawState.canvas.toDataURL('image/jpeg', 0.75);
+            sendSubmissionToHost(dataUrl);
         }
 
-        function autoSubmitCurrentTurn() {
-            if (state.phase === 'WRITE') {
-                submitTextTurn();
-            } else if (state.phase === 'DRAW') {
-                submitDrawTurn();
-            }
-        }
-
-        function sendTurnPayload(content) {
+        function sendSubmissionToHost(content) {
             if (state.isHost) {
                 recordPlayerSubmission(state.myId, content);
-            } else {
-                state.hostConn?.send({
-                    type: 'SUBMIT_TURN',
+            } else if (state.hostConn && state.hostConn.open) {
+                state.hostConn.send({
+                    type: 'SUBMIT_ENTRY',
+                    playerId: state.myId,
                     content: content
                 });
             }
         }
 
-        // --- HTML5 CANVAS DRAWING ENGINE ---
-        function initDrawingTools() {
-            drawState.canvas = document.getElementById('drawing-canvas');
-            drawState.ctx = drawState.canvas.getContext('2d');
+        function recordPlayerSubmission(playerId, content) {
+            if (!state.isHost) return;
+            const playerIdx = state.players.findIndex(p => p.id === playerId);
+            if (playerIdx === -1) return;
 
-            // Populate color swatches
-            const palette = document.getElementById('color-palette');
-            COLORS.forEach((hex, index) => {
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = `color-swatch w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 border-gray-300 shadow-sm ${index === 0 ? 'active' : ''}`;
-                btn.style.backgroundColor = hex;
-                btn.onclick = () => {
-                    drawState.color = hex;
-                    drawState.isEraser = false;
-                    document.getElementById('tool-eraser').classList.remove('border-indigo-500', 'bg-indigo-100');
-                    Array.from(palette.children).forEach(c => c.classList.remove('active'));
-                    btn.classList.add('active');
-                };
-                palette.appendChild(btn);
+            const player = state.players[playerIdx];
+            if (player.ready) return;
+
+            player.ready = true;
+            const n = state.players.length;
+            const bookOwnerIdx = (playerIdx - (state.currentRound - 1) + n) % n;
+            const bookOwner = state.players[bookOwnerIdx];
+
+            state.books[bookOwner.id].entries.push({
+                type: (state.currentRound % 2 === 1) ? 'TEXT' : 'DRAWING',
+                authorId: player.id,
+                authorName: player.name,
+                authorAvatar: player.avatar,
+                content: content
             });
 
-            // Brush sizes
-            document.querySelectorAll('.brush-size-btn').forEach(btn => {
-                btn.onclick = () => {
-                    drawState.size = parseInt(btn.dataset.size, 10);
-                    document.querySelectorAll('.brush-size-btn').forEach(b => {
-                        b.classList.remove('border-indigo-500');
-                        b.classList.add('border-transparent');
-                    });
-                    btn.classList.remove('border-transparent');
-                    btn.classList.add('border-indigo-500');
-                };
-            });
-
-            // Eraser
-            document.getElementById('tool-eraser').onclick = (e) => {
-                drawState.isEraser = true;
-                Array.from(palette.children).forEach(c => c.classList.remove('active'));
-                e.currentTarget.classList.add('border-indigo-500', 'bg-indigo-100');
-            };
-
-            // Undo
-            document.getElementById('tool-undo').onclick = undoCanvas;
-
-            // Clear
-            document.getElementById('tool-clear').onclick = () => clearCanvas(true);
-
-            // Pointer Events (Mouse + Touch unified)
-            const canvas = drawState.canvas;
-            canvas.addEventListener('pointerdown', startStroke);
-            canvas.addEventListener('pointermove', moveStroke);
-            window.addEventListener('pointerup', endStroke);
-            window.addEventListener('resize', () => {
-                if (state.phase === 'DRAW') resizeCanvas(true);
-            });
+            checkRoundCompletion();
         }
 
-        function resizeCanvas(preserveContent = false) {
-            const canvas = drawState.canvas;
-            const rect = canvas.parentElement.getBoundingClientRect();
-            let tempImage = null;
+        function checkRoundCompletion() {
+            if (!state.isHost) return;
+            const readyCount = state.players.filter(p => p.ready).length;
+            const totalCount = state.players.length;
 
-            if (preserveContent && canvas.width > 0 && canvas.height > 0) {
-                tempImage = canvas.toDataURL();
-            }
+            updateSubmissionProgressUI(readyCount, totalCount);
+            broadcastToAll({
+                type: 'SUBMISSION_PROGRESS',
+                readyCount,
+                totalCount
+            });
 
-            canvas.width = rect.width - 12;
-            canvas.height = rect.height - 12;
-
-            // Fill solid white background
-            drawState.ctx.fillStyle = '#ffffff';
-            drawState.ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            if (tempImage) {
-                const img = new Image();
-                img.onload = () => {
-                    drawState.ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                };
-                img.src = tempImage;
+            if (readyCount >= totalCount) {
+                clearInterval(state.timerInterval);
+                setTimeout(() => {
+                    if (state.currentRound < state.totalRounds) {
+                        dispatchRound(state.currentRound + 1);
+                    } else {
+                        finishGameAndShowAlbum();
+                    }
+                }, 800);
             }
         }
 
-        function getCanvasCoords(e) {
-            const rect = drawState.canvas.getBoundingClientRect();
-            return {
-                x: (e.clientX - rect.left) * (drawState.canvas.width / rect.width),
-                y: (e.clientY - rect.top) * (drawState.canvas.height / rect.height)
-            };
-        }
-
-        function startStroke(e) {
-            if (state.hasSubmitted) return;
-            drawState.isDrawing = true;
-            const { x, y } = getCanvasCoords(e);
-            drawState.lastX = x;
-            drawState.lastY = y;
-
-            // Draw single dot on click
-            drawState.ctx.beginPath();
-            drawState.ctx.fillStyle = drawState.isEraser ? '#ffffff' : drawState.color;
-            drawState.ctx.arc(x, y, drawState.size / 2, 0, Math.PI * 2);
-            drawState.ctx.fill();
-        }
-
-        function moveStroke(e) {
-            if (!drawState.isDrawing || state.hasSubmitted) return;
-            const { x, y } = getCanvasCoords(e);
-            const ctx = drawState.ctx;
-
-            ctx.beginPath();
-            ctx.strokeStyle = drawState.isEraser ? '#ffffff' : drawState.color;
-            ctx.lineWidth = drawState.size;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            ctx.moveTo(drawState.lastX, drawState.lastY);
-            ctx.lineTo(x, y);
-            ctx.stroke();
-
-            drawState.lastX = x;
-            drawState.lastY = y;
-        }
-
-        function endStroke() {
-            if (drawState.isDrawing) {
-                drawState.isDrawing = false;
-                saveCanvasSnapshot();
-            }
-        }
-
-        function saveCanvasSnapshot() {
-            if (drawState.history.length > 15) drawState.history.shift();
-            drawState.history.push(drawState.canvas.toDataURL());
-        }
-
-        function undoCanvas() {
-            if (drawState.history.length <= 1 || state.hasSubmitted) return;
-            drawState.history.pop();
-            const previousUrl = drawState.history[drawState.history.length - 1];
-            const img = new Image();
-            img.onload = () => {
-                drawState.ctx.clearRect(0, 0, drawState.canvas.width, drawState.canvas.height);
-                drawState.ctx.drawImage(img, 0, 0);
-            };
-            img.src = previousUrl;
-        }
-
-        function clearCanvas(recordHistory = true) {
-            if (state.hasSubmitted) return;
-            drawState.ctx.fillStyle = '#ffffff';
-            drawState.ctx.fillRect(0, 0, drawState.canvas.width, drawState.canvas.height);
-            if (recordHistory) saveCanvasSnapshot();
+        function updateSubmissionProgressUI(readyCount, totalCount) {
+            const label = `${readyCount}/${totalCount} Ready`;
+            document.getElementById('write-submitted-count').textContent = label;
+            document.getElementById('draw-submitted-count').textContent = label;
         }
 
         // --- ALBUM / RESULTS SHOWCASE ---
+        function finishGameAndShowAlbum() {
+            broadcastToAll({
+                type: 'SHOW_ALBUM',
+                books: state.books,
+                players: state.players
+            });
+            enterAlbumView();
+        }
+
         function enterAlbumView() {
             clearInterval(state.timerInterval);
             showView('album');
@@ -1494,73 +1347,215 @@
             }
 
             renderAlbumTabs();
-            renderCurrentAlbumBook();
+            renderCurrentBook();
         }
 
         function renderAlbumTabs() {
             const tabsContainer = document.getElementById('album-tabs');
             tabsContainer.innerHTML = '';
+            const bookList = Object.values(state.books);
 
-            state.players.forEach((player, idx) => {
+            bookList.forEach((book, idx) => {
                 const btn = document.createElement('button');
                 const isActive = idx === state.currentAlbumIndex;
                 btn.className = `px-4 py-2 rounded-xl font-bold text-sm flex items-center gap-2 transition ${
-                    isActive ? 'bg-indigo-600 text-white shadow-md scale-105' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                    isActive ? 'bg-indigo-600 text-white shadow-md scale-105' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                 }`;
-                btn.innerHTML = `<span>${player.avatar}</span> <span>${escapeHTML(player.name)}'s Book</span>`;
+                btn.innerHTML = `<span>${book.ownerAvatar}</span> <span>${escapeHtml(book.ownerName)}'s Book</span>`;
                 btn.onclick = () => {
                     state.currentAlbumIndex = idx;
                     renderAlbumTabs();
-                    renderCurrentAlbumBook();
+                    renderCurrentBook();
                 };
                 tabsContainer.appendChild(btn);
             });
         }
 
-        function renderCurrentAlbumBook() {
+        function renderCurrentBook() {
             const feed = document.getElementById('album-feed');
-            const owner = state.players[state.currentAlbumIndex];
-            if (!owner) return;
-
-            const entries = state.books[owner.id] || [];
             feed.innerHTML = '';
+            const bookList = Object.values(state.books);
+            const book = bookList[state.currentAlbumIndex];
+            if (!book) return;
 
-            entries.forEach((entry, stepIdx) => {
+            book.entries.forEach((entry, idx) => {
                 const item = document.createElement('div');
-                const isLeft = stepIdx % 2 === 0;
-                item.className = `flex flex-col ${isLeft ? 'items-start' : 'items-end'} animate-pop`;
+                item.className = 'bg-white p-4 rounded-2xl border-2 border-indigo-100 shadow-sm space-y-2 animate-pop';
 
-                const badgeText = stepIdx === 0 ? 'Original Prompt' : (entry.type === 'draw' ? 'Drew this' : 'Guessed this');
-                
-                let contentHTML = '';
-                if (entry.type === 'text') {
-                    contentHTML = `<p class="text-lg sm:text-xl font-bold text-gray-800 bg-white px-5 py-3 rounded-2xl border-2 border-indigo-200 shadow-sm">"${escapeHTML(entry.content)}"</p>`;
-                } else {
-                    contentHTML = `<img src="${entry.content}" alt="Drawing" class="w-full max-w-sm bg-white rounded-2xl border-2 border-purple-200 shadow-md">`;
-                }
+                const badge = idx === 0
+                    ? '<span class="text-xs font-black uppercase bg-yellow-300 text-indigo-950 px-2 py-0.5 rounded-md">Original Prompt</span>'
+                    : entry.type === 'DRAWING'
+                        ? '<span class="text-xs font-black uppercase bg-purple-100 text-purple-800 px-2 py-0.5 rounded-md">Drew</span>'
+                        : '<span class="text-xs font-black uppercase bg-pink-100 text-pink-800 px-2 py-0.5 rounded-md">Guessed</span>';
 
-                item.innerHTML = `
-                    <div class="flex items-center gap-2 mb-1 px-1">
-                        <span class="text-xl">${entry.authorAvatar}</span>
-                        <span class="font-bold text-sm text-indigo-950">${escapeHTML(entry.authorName)}</span>
-                        <span class="text-xs font-semibold bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full">${badgeText}</span>
+                const header = `
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xl">${entry.authorAvatar}</span>
+                            <span class="font-bold text-gray-800">${escapeHtml(entry.authorName)}</span>
+                        </div>
+                        ${badge}
                     </div>
-                    ${contentHTML}
                 `;
+
+                if (entry.type === 'TEXT') {
+                    item.innerHTML = `
+                        ${header}
+                        <p class="text-lg sm:text-xl font-bold text-indigo-950 bg-indigo-50 p-3 rounded-xl border border-indigo-100">"${escapeHtml(entry.content)}"</p>
+                    `;
+                } else {
+                    item.innerHTML = `
+                        ${header}
+                        <div class="bg-gray-50 p-2 rounded-xl border border-gray-200 flex justify-center">
+                            <img src="${entry.content}" alt="Drawing by ${escapeHtml(entry.authorName)}" class="max-h-64 rounded-lg object-contain bg-white">
+                        </div>
+                    `;
+                }
                 feed.appendChild(item);
             });
         }
 
-        // --- EVENT BINDINGS ---
-        function bindEvents() {
-            // Landing
-            document.getElementById('btn-create-room').onclick = createRoom;
-            document.getElementById('btn-join-room').onclick = joinRoom;
-            document.getElementById('room-code-input').addEventListener('keyup', (e) => {
-                if (e.key === 'Enter') joinRoom();
+        // --- CANVAS DRAWING ENGINE ---
+        function initDrawingTools() {
+            drawState.canvas = document.getElementById('drawing-canvas');
+            drawState.ctx = drawState.canvas.getContext('2d');
+
+            const palette = document.getElementById('color-palette');
+            palette.innerHTML = '';
+            COLORS.forEach((hex, idx) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `color-swatch w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 border-gray-300 ${idx === 0 ? 'active' : ''}`;
+                btn.style.backgroundColor = hex;
+                btn.onclick = () => {
+                    drawState.color = hex;
+                    drawState.isEraser = false;
+                    document.getElementById('tool-eraser').classList.remove('border-indigo-500', 'bg-indigo-50');
+                    Array.from(palette.children).forEach(c => c.classList.remove('active'));
+                    btn.classList.add('active');
+                };
+                palette.appendChild(btn);
             });
 
-            // Lobby
+            document.querySelectorAll('.brush-size-btn').forEach(btn => {
+                btn.onclick = () => {
+                    drawState.size = parseInt(btn.dataset.size, 10);
+                    document.querySelectorAll('.brush-size-btn').forEach(b => b.classList.replace('border-indigo-500', 'border-transparent'));
+                    btn.classList.replace('border-transparent', 'border-indigo-500');
+                };
+            });
+
+            document.getElementById('tool-eraser').onclick = (e) => {
+                drawState.isEraser = !drawState.isEraser;
+                e.currentTarget.classList.toggle('border-indigo-500', drawState.isEraser);
+                e.currentTarget.classList.toggle('bg-indigo-50', drawState.isEraser);
+            };
+
+            document.getElementById('tool-undo').onclick = undoCanvas;
+            document.getElementById('tool-clear').onclick = () => clearCanvas(true);
+
+            const canvas = drawState.canvas;
+            canvas.addEventListener('pointerdown', startStroke);
+            canvas.addEventListener('pointermove', moveStroke);
+            window.addEventListener('pointerup', endStroke);
+            window.addEventListener('resize', () => {
+                if (state.phase === 'DRAW') resizeCanvas();
+            });
+        }
+
+        function resizeCanvas() {
+            const canvas = drawState.canvas;
+            const rect = canvas.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return;
+
+            const tempImg = canvas.width > 0 ? canvas.toDataURL() : null;
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+
+            drawState.ctx.fillStyle = '#ffffff';
+            drawState.ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            if (tempImg) {
+                const img = new Image();
+                img.onload = () => drawState.ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                img.src = tempImg;
+            }
+        }
+
+        function getCanvasCoords(e) {
+            const rect = drawState.canvas.getBoundingClientRect();
+            return {
+                x: e.clientX - rect.left,
+                y: e.clientY - rect.top
+            };
+        }
+
+        function startStroke(e) {
+            if (state.hasSubmitted) return;
+            drawState.isDrawing = true;
+            const pos = getCanvasCoords(e);
+            drawState.lastX = pos.x;
+            drawState.lastY = pos.y;
+
+            drawState.ctx.beginPath();
+            drawState.ctx.arc(pos.x, pos.y, (drawState.isEraser ? drawState.size * 1.5 : drawState.size) / 2, 0, Math.PI * 2);
+            drawState.ctx.fillStyle = drawState.isEraser ? '#ffffff' : drawState.color;
+            drawState.ctx.fill();
+        }
+
+        function moveStroke(e) {
+            if (!drawState.isDrawing || state.hasSubmitted) return;
+            const pos = getCanvasCoords(e);
+            const ctx = drawState.ctx;
+
+            ctx.beginPath();
+            ctx.moveTo(drawState.lastX, drawState.lastY);
+            ctx.lineTo(pos.x, pos.y);
+            ctx.strokeStyle = drawState.isEraser ? '#ffffff' : drawState.color;
+            ctx.lineWidth = drawState.isEraser ? drawState.size * 1.5 : drawState.size;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+
+            drawState.lastX = pos.x;
+            drawState.lastY = pos.y;
+        }
+
+        function endStroke() {
+            if (!drawState.isDrawing) return;
+            drawState.isDrawing = false;
+            saveCanvasHistory();
+        }
+
+        function saveCanvasHistory() {
+            if (drawState.history.length > 20) drawState.history.shift();
+            drawState.history.push(drawState.canvas.toDataURL());
+        }
+
+        function undoCanvas() {
+            if (state.hasSubmitted || drawState.history.length <= 1) return;
+            drawState.history.pop();
+            const prevData = drawState.history[drawState.history.length - 1];
+            const img = new Image();
+            img.onload = () => {
+                drawState.ctx.clearRect(0, 0, drawState.canvas.width, drawState.canvas.height);
+                drawState.ctx.drawImage(img, 0, 0, drawState.canvas.width, drawState.canvas.height);
+            };
+            img.src = prevData;
+        }
+
+        function clearCanvas(saveHistory = true) {
+            if (state.hasSubmitted) return;
+            drawState.ctx.fillStyle = '#ffffff';
+            drawState.ctx.fillRect(0, 0, drawState.canvas.width, drawState.canvas.height);
+            if (saveHistory) saveCanvasHistory();
+        }
+
+        // --- UI EVENT BINDINGS ---
+        function bindEvents() {
+            document.getElementById('btn-create-room').onclick = createRoom;
+            document.getElementById('btn-join-room').onclick = joinRoom;
+
             document.getElementById('btn-copy-code').onclick = () => {
                 const tempInput = document.createElement('input');
                 tempInput.value = state.roomCode;
@@ -1568,77 +1563,65 @@
                 tempInput.select();
                 document.execCommand('copy');
                 document.body.removeChild(tempInput);
-                showToast(`Copied room code: ${state.roomCode}`, 'success');
+                showToast(`Copied room code ${state.roomCode}!`, 'success');
             };
 
-            document.getElementById('setting-draw-time').onchange = (e) => {
-                if (!state.isHost) return;
-                state.settings.drawTime = parseInt(e.target.value, 10);
-                broadcastToClients({ type: 'LOBBY_UPDATE', players: state.players, settings: state.settings });
+            document.getElementById('setting-draw-time').onchange = () => {
+                if (state.isHost) {
+                    state.settings.drawTime = parseInt(document.getElementById('setting-draw-time').value, 10);
+                    broadcastLobbyState();
+                }
             };
 
-            document.getElementById('setting-write-time').onchange = (e) => {
-                if (!state.isHost) return;
-                state.settings.writeTime = parseInt(e.target.value, 10);
-                broadcastToClients({ type: 'LOBBY_UPDATE', players: state.players, settings: state.settings });
+            document.getElementById('setting-write-time').onchange = () => {
+                if (state.isHost) {
+                    state.settings.writeTime = parseInt(document.getElementById('setting-write-time').value, 10);
+                    broadcastLobbyState();
+                }
             };
 
-            document.getElementById('btn-start-game').onclick = startGameAsHost;
+            document.getElementById('btn-start-game').onclick = startGame;
             document.getElementById('btn-leave-lobby').onclick = resetToLanding;
 
-            // Write Screen
             document.getElementById('btn-random-prompt').onclick = () => {
-                const random = RANDOM_PROMPTS[Math.floor(Math.random() * RANDOM_PROMPTS.length)];
-                document.getElementById('prompt-input').value = random;
+                const rand = RANDOM_PROMPTS[Math.floor(Math.random() * RANDOM_PROMPTS.length)];
+                document.getElementById('prompt-input').value = rand;
             };
-            document.getElementById('btn-submit-text').onclick = submitTextTurn;
-            document.getElementById('prompt-input').addEventListener('keyup', (e) => {
-                if (e.key === 'Enter') submitTextTurn();
-            });
 
-            // Draw Screen
-            document.getElementById('btn-submit-drawing').onclick = submitDrawTurn;
+            document.getElementById('btn-submit-text').onclick = () => submitTextEntry();
+            document.getElementById('btn-submit-drawing').onclick = submitDrawingEntry;
 
-            // Album Screen
             document.getElementById('btn-prev-album').onclick = () => {
-                state.currentAlbumIndex = (state.currentAlbumIndex - 1 + state.players.length) % state.players.length;
+                const total = Object.keys(state.books).length;
+                state.currentAlbumIndex = (state.currentAlbumIndex - 1 + total) % total;
                 renderAlbumTabs();
-                renderCurrentAlbumBook();
+                renderCurrentBook();
             };
+
             document.getElementById('btn-next-album').onclick = () => {
-                state.currentAlbumIndex = (state.currentAlbumIndex + 1) % state.players.length;
+                const total = Object.keys(state.books).length;
+                state.currentAlbumIndex = (state.currentAlbumIndex + 1) % total;
                 renderAlbumTabs();
-                renderCurrentAlbumBook();
+                renderCurrentBook();
             };
+
             document.getElementById('btn-play-again').onclick = () => {
                 if (!state.isHost) return;
                 state.players.forEach(p => p.ready = false);
-                broadcastToClients({ type: 'RETURN_TO_LOBBY', players: state.players });
+                broadcastToAll({
+                    type: 'RETURN_TO_LOBBY',
+                    players: state.players
+                });
                 enterLobby();
             };
         }
 
-        function resetToLanding() {
-            clearInterval(state.timerInterval);
-            cleanupSignalingListeners();
-            if (state.isHost && state.roomCode && db) {
-                const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'gartic_rooms', state.roomCode);
-                deleteDoc(roomDocRef).catch(() => {});
-            }
-            Object.values(state.connections).forEach(c => c.close && c.close());
-            if (state.hostConn && state.hostConn.close) {
-                state.hostConn.close();
-            }
-            state.connections = {};
-            state.hostConn = null;
-            state.players = [];
-            showView('landing');
-        }
-
-        function escapeHTML(str) {
-            const div = document.createElement('div');
-            div.textContent = str;
-            return div.innerHTML;
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
         }
     </script>
 </body>
