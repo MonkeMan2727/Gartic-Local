@@ -146,8 +146,8 @@
                         <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-lg mb-3">
                             <i class="fa-solid fa-plus"></i>
                         </div>
-                        <h3 class="text-xl font-bold text-slate-800">Host a Game</h3>
-                        <p class="text-xs text-slate-600 mt-1 mb-4">Create a room on your Wi-Fi and get a 4-letter code for others to join.</p>
+                        <h3 class="text-xl font-bold text-slate-800">Host Private Room</h3>
+                        <p class="text-xs text-slate-600 mt-1 mb-4">Create a private room on your Wi-Fi and share a 4-letter code.</p>
                     </div>
                     <button id="btn-create-room" class="btn-3d w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-base flex items-center justify-center gap-2">
                         <i class="fa-solid fa-tower-broadcast"></i> Create Room
@@ -160,7 +160,7 @@
                         <div class="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-lg mb-3">
                             <i class="fa-solid fa-right-to-bracket"></i>
                         </div>
-                        <h3 class="text-xl font-bold text-slate-800">Join a Room</h3>
+                        <h3 class="text-xl font-bold text-slate-800">Join Private Room</h3>
                         <p class="text-xs text-slate-600 mt-1 mb-3">Enter the 4-letter Room Code from the host on your Wi-Fi.</p>
                         <input type="text" id="room-code-input" maxlength="4" placeholder="CODE" 
                             class="w-full px-3 py-2.5 mb-3 rounded-xl border-2 border-emerald-300 focus:border-emerald-600 focus:outline-none font-display font-bold text-center text-xl uppercase tracking-widest text-slate-800 bg-white">
@@ -169,6 +169,25 @@
                         <i class="fa-solid fa-wifi"></i> Join Wi-Fi Room
                     </button>
                 </div>
+            </div>
+
+            <!-- Public Wi-Fi Lobby Banner -->
+            <div class="mt-4 bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-amber-300 rounded-2xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div class="flex items-center gap-3 text-center sm:text-left">
+                    <div class="w-12 h-12 rounded-2xl bg-amber-400 text-indigo-950 flex items-center justify-center text-2xl shrink-0 shadow">
+                        <i class="fa-solid fa-users-rays"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center justify-center sm:justify-start gap-2">
+                            <h3 class="text-lg font-bold text-slate-800">Public Wi-Fi Lobby</h3>
+                            <span class="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[10px] font-bold uppercase">No Limit • No Code</span>
+                        </div>
+                        <p class="text-xs text-slate-600 mt-0.5">Auto-joins anyone on your same Wi-Fi network. Rounds start automatically every 30s!</p>
+                    </div>
+                </div>
+                <button id="btn-join-public" class="btn-3d w-full sm:w-auto shrink-0 py-3 px-5 rounded-xl bg-amber-400 hover:bg-amber-300 text-indigo-950 font-display font-bold text-base flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-globe"></i> Join Public Lobby
+                </button>
             </div>
 
             <!-- Connection Status Indicator -->
@@ -183,17 +202,21 @@
             <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-6 border-b border-slate-200">
                 <div>
                     <div class="flex items-center gap-2">
-                        <span class="px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 text-xs font-bold uppercase">Local Wi-Fi Lobby</span>
+                        <span id="lobby-type-badge" class="px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 text-xs font-bold uppercase">Local Wi-Fi Lobby</span>
                         <span id="lobby-player-count" class="text-xs font-semibold text-slate-500">1 / 12 Players</span>
                     </div>
-                    <h2 class="text-2xl sm:text-3xl font-bold text-slate-800 mt-1">Waiting for Friends on Wi-Fi...</h2>
+                    <h2 id="lobby-heading" class="text-2xl sm:text-3xl font-bold text-slate-800 mt-1">Waiting for Friends on Wi-Fi...</h2>
                 </div>
 
-                <!-- Room Code Display -->
+                <!-- Room Code Display / Public Auto-Start Countdown -->
                 <div class="flex items-center gap-3 bg-indigo-950 text-white px-5 py-3 rounded-2xl shadow-inner w-full md:w-auto justify-between md:justify-start">
-                    <div>
+                    <div id="lobby-code-box">
                         <div class="text-[10px] uppercase tracking-widest text-indigo-300 font-bold">Room Code</div>
                         <div id="lobby-room-code" class="font-display text-3xl font-bold tracking-widest text-amber-400">----</div>
+                    </div>
+                    <div id="lobby-public-timer-box" class="hidden">
+                        <div class="text-[10px] uppercase tracking-widest text-amber-300 font-bold">Auto-Start In</div>
+                        <div id="lobby-public-countdown" class="font-display text-3xl font-bold tracking-wider text-emerald-400">30s</div>
                     </div>
                     <button id="btn-copy-code" class="p-2.5 rounded-xl bg-indigo-800 hover:bg-indigo-700 text-indigo-100 transition" title="Copy Room Code">
                         <i class="fa-solid fa-copy"></i>
@@ -365,6 +388,9 @@
 
                     <!-- Tools -->
                     <div class="flex lg:flex-col items-center gap-2">
+                        <button type="button" id="tool-fill" class="w-10 h-10 rounded-xl bg-white border border-slate-300 hover:bg-slate-200 text-slate-700 flex items-center justify-center" title="Fill Bucket">
+                            <i class="fa-solid fa-fill-drip"></i>
+                        </button>
                         <button type="button" id="tool-eraser" class="w-10 h-10 rounded-xl bg-white border border-slate-300 hover:bg-slate-200 text-slate-700 flex items-center justify-center" title="Eraser">
                             <i class="fa-solid fa-eraser"></i>
                         </button>
@@ -392,11 +418,76 @@
             </div>
         </section>
 
+        <!-- VIEW 4.5: LATE JOINER WAITING SCREEN -->
+        <section id="view-waiting-round" class="hidden glass-card rounded-3xl p-8 max-w-lg mx-auto text-center">
+            <div class="w-16 h-16 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center text-3xl mx-auto mb-4 shadow-inner">
+                <i class="fa-solid fa-hourglass-half fa-spin"></i>
+            </div>
+            <span class="px-3 py-1 rounded-full bg-indigo-100 text-indigo-800 text-xs font-bold uppercase tracking-wider">Joined Mid-Game</span>
+            <h2 class="text-2xl sm:text-3xl font-bold text-slate-800 mt-2">Waiting for Next Round...</h2>
+            <p class="text-sm text-slate-600 mt-2">A round is currently in progress! You are in the room and will automatically jump in as soon as this game finishes.</p>
+            <div class="mt-6 p-3 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-600">
+                Current Room: <span id="waiting-room-label" class="font-bold text-indigo-700">----</span>
+            </div>
+            <button id="btn-leave-waiting" class="mt-5 px-5 py-2.5 rounded-xl bg-slate-200 hover:bg-rose-100 text-slate-700 hover:text-rose-700 font-bold text-xs transition">
+                Leave Room
+            </button>
+        </section>
+
+        <!-- VIEW 4.8: DRAWING RATING PHASE (1-5 STARS, 10s EACH) -->
+        <section id="view-rating" class="hidden glass-card rounded-3xl p-6 sm:p-8 max-w-2xl mx-auto text-center">
+            <div class="flex items-center justify-between mb-4">
+                <span id="rating-progress-badge" class="px-3.5 py-1.5 rounded-full bg-amber-100 text-amber-800 font-bold text-xs uppercase tracking-wider">
+                    Drawing 1 of 3
+                </span>
+                <div class="flex items-center gap-2 px-4 py-1.5 rounded-full bg-slate-900 text-white font-display font-bold text-lg">
+                    <i class="fa-solid fa-star text-amber-400"></i>
+                    <span id="rating-timer">10</span>s
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <div class="text-xs font-bold uppercase tracking-wider text-slate-400">Artist & Prompt</div>
+                <h2 id="rating-artist-title" class="text-xl sm:text-2xl font-bold text-slate-800 mt-0.5">🦊 Player drew:</h2>
+                <p id="rating-prompt-subtitle" class="text-sm font-semibold text-indigo-600 mt-0.5">"Prompt text"</p>
+            </div>
+
+            <div class="bg-white rounded-2xl border-4 border-slate-200 p-2 shadow-inner flex items-center justify-center mb-5">
+                <img id="rating-image-display" src="" alt="Drawing to rate" class="max-h-72 w-auto rounded-xl object-contain">
+            </div>
+
+            <!-- Star Rating Controls -->
+            <div id="rating-controls-box" class="bg-slate-50 rounded-2xl p-4 border border-slate-200">
+                <p id="rating-instruction-text" class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Rate this masterpiece (1 to 5 Stars)</p>
+                <div id="star-buttons-row" class="flex items-center justify-center gap-2 sm:gap-4">
+                    <button type="button" data-stars="1" class="star-rate-btn w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white border-2 border-slate-200 hover:border-amber-400 text-2xl sm:text-3xl text-slate-300 transition flex items-center justify-center shadow-sm">
+                        <i class="fa-solid fa-star"></i>
+                    </button>
+                    <button type="button" data-stars="2" class="star-rate-btn w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white border-2 border-slate-200 hover:border-amber-400 text-2xl sm:text-3xl text-slate-300 transition flex items-center justify-center shadow-sm">
+                        <i class="fa-solid fa-star"></i>
+                    </button>
+                    <button type="button" data-stars="3" class="star-rate-btn w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white border-2 border-slate-200 hover:border-amber-400 text-2xl sm:text-3xl text-slate-300 transition flex items-center justify-center shadow-sm">
+                        <i class="fa-solid fa-star"></i>
+                    </button>
+                    <button type="button" data-stars="4" class="star-rate-btn w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white border-2 border-slate-200 hover:border-amber-400 text-2xl sm:text-3xl text-slate-300 transition flex items-center justify-center shadow-sm">
+                        <i class="fa-solid fa-star"></i>
+                    </button>
+                    <button type="button" data-stars="5" class="star-rate-btn w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white border-2 border-slate-200 hover:border-amber-400 text-2xl sm:text-3xl text-slate-300 transition flex items-center justify-center shadow-sm">
+                        <i class="fa-solid fa-star"></i>
+                    </button>
+                </div>
+                <div id="rating-status-msg" class="text-xs font-bold text-indigo-600 mt-3">Tap a star to cast your vote!</div>
+            </div>
+        </section>
+
         <!-- VIEW 5: ALBUM / RESULTS SHOWCASE -->
         <section id="view-album" class="hidden glass-card rounded-3xl p-6 sm:p-8 max-w-3xl mx-auto">
             <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pb-4 border-b border-slate-200">
                 <div>
-                    <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold uppercase">Game Showcase</span>
+                    <div class="flex items-center gap-2">
+                        <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold uppercase">Game Results</span>
+                        <span id="album-return-countdown-badge" class="hidden px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">Returning to lobby in 5s...</span>
+                    </div>
                     <h2 id="album-owner-title" class="text-2xl sm:text-3xl font-bold text-slate-800 mt-1">🦊 Player's Story Book</h2>
                 </div>
 
@@ -406,8 +497,18 @@
                 </div>
             </div>
 
+            <!-- Leaderboard / Star Points Summary -->
+            <div id="album-scoreboard" class="mt-4 bg-gradient-to-r from-indigo-50 to-amber-50 border border-indigo-200 rounded-2xl p-4">
+                <div class="text-xs font-bold uppercase tracking-wider text-indigo-800 mb-2 flex items-center gap-1.5">
+                    <i class="fa-solid fa-trophy text-amber-500"></i> Star Points Leaderboard (100 pts per star)
+                </div>
+                <div id="album-scores-list" class="flex flex-wrap gap-2">
+                    <!-- Scores injected here -->
+                </div>
+            </div>
+
             <!-- Timeline Feed of the Selected Book -->
-            <div id="album-entries-feed" class="mt-6 space-y-5 max-h-[60vh] overflow-y-auto custom-scrollbar pr-2">
+            <div id="album-entries-feed" class="mt-5 space-y-5 max-h-[52vh] overflow-y-auto custom-scrollbar pr-2">
                 <!-- Entries injected here -->
             </div>
 
@@ -487,21 +588,28 @@
             myAvatar: AVATARS[0],
             wifiPublicIp: null,
             isHost: false,
+            isPublicLobby: false,
             roomCode: '',
             connections: {},       // Host: map of peerId -> dataChannel wrapper
             hostConn: null,        // Client: dataChannel wrapper to host
             unsubSignaling: [],    // Active Firestore listeners
-            players: [],           // [{ id, name, avatar, isHost, ready }]
+            players: [],           // [{ id, name, avatar, isHost, score, waitingForNextRound }]
             settings: {
                 drawTime: 60,
                 writeTime: 35
             },
             // Game Loop State (Managed by Host, synced to clients)
-            phase: 'LOBBY',        // LOBBY, WRITE, DRAW, GUESS, ALBUM
+            phase: 'LOBBY',        // LOBBY, WRITE, DRAW, GUESS, RATING, ALBUM
             currentRound: 0,
             totalRounds: 0,
-            books: [],             // Array of { ownerId, ownerName, ownerAvatar, entries: [{ authorId, authorName, authorAvatar, type, content }] }
+            books: [],             // Array of { ownerId, ownerName, ownerAvatar, entries: [{ authorId, authorName, authorAvatar, type, content, promptText, stars }] }
             roundSubmissions: {},  // Map of playerId -> submission content for current round
+            ratingQueue: [],       // List of drawings to rate in RATING phase
+            currentRatingIndex: 0,
+            currentVotes: {},      // Map of voterId -> stars (1-5)
+            hasVotedCurrentDrawing: false,
+            publicCountdownInterval: null,
+            publicTimeLeft: 30,
             timerInterval: null,
             timeLeft: 0,
             hasSubmittedCurrentRound: false,
@@ -535,7 +643,7 @@
         }
 
         function showView(viewId) {
-            ['view-landing', 'view-lobby', 'view-write', 'view-draw', 'view-album'].forEach(id => {
+            ['view-landing', 'view-lobby', 'view-write', 'view-draw', 'view-waiting-round', 'view-rating', 'view-album'].forEach(id => {
                 document.getElementById(id).classList.add('hidden');
             });
             document.getElementById(viewId).classList.remove('hidden');
@@ -549,16 +657,19 @@
             const spinnerText = document.getElementById('connection-spinner-text');
             const createBtn = document.getElementById('btn-create-room');
             const joinBtn = document.getElementById('btn-join-room');
+            const publicBtn = document.getElementById('btn-join-public');
 
             if (isLoading) {
                 spinnerText.textContent = text;
                 spinner.classList.remove('hidden');
                 createBtn.disabled = true;
                 joinBtn.disabled = true;
+                if (publicBtn) publicBtn.disabled = true;
             } else {
                 spinner.classList.add('hidden');
                 createBtn.disabled = false;
                 joinBtn.disabled = false;
+                if (publicBtn) publicBtn.disabled = false;
             }
         }
 
@@ -578,6 +689,14 @@
         }
 
         // --- SAME WI-FI VERIFICATION & LOCAL WEBRTC HELPERS ---
+        const RTC_CONFIG = {
+            iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' }
+            ],
+            iceTransportPolicy: 'all'
+        };
+
         function generateRoomCode() {
             const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
             let code = '';
@@ -651,13 +770,31 @@
             return true;
         }
 
-        const RTC_CONFIG = {
-            iceServers: [
-                { urls: 'stun:stun.l.google.com:19302' },
-                { urls: 'stun:stun1.l.google.com:19302' }
-            ]
-        };
+        function computeNetworkLobbyId(fp) {
+            let key = 'default-lan';
+            if (fp?.publicIps?.length > 0) {
+                key = fp.publicIps.slice().sort().join('_');
+            } else if (fp?.subnets?.length > 0) {
+                key = fp.subnets.slice().sort().join('_');
+            }
+            let hash = 0;
+            for (let i = 0; i < key.length; i++) {
+                hash = ((hash << 5) - hash) + key.charCodeAt(i);
+                hash |= 0;
+            }
+            return 'PUB_' + Math.abs(hash).toString(36).toUpperCase().slice(0, 6);
+        }
 
+        async function probeLocalWifiFingerprint() {
+            const probePc = new RTCPeerConnection(RTC_CONFIG);
+            probePc.createDataChannel('probe');
+            const probeOffer = await probePc.createOffer();
+            await probePc.setLocalDescription(probeOffer);
+            await gatherLocalCandidates(probePc);
+            const fp = extractWifiFingerprints(probePc.localDescription.sdp);
+            probePc.close();
+            return fp;
+        }
         // --- HOST: CREATE ROOM & LISTEN FOR WIFI JOINERS ---
         async function createRoom() {
             const nameInput = document.getElementById('player-name').value.trim();
@@ -668,30 +805,24 @@
 
             setConnectingUI(true, 'Creating local Wi-Fi room...');
             try {
-                // Probe Wi-Fi network fingerprint (router public IP + LAN subnet)
-                const probePc = new RTCPeerConnection(RTC_CONFIG);
-                probePc.createDataChannel('probe');
-                const probeOffer = await probePc.createOffer();
-                await probePc.setLocalDescription(probeOffer);
-                await gatherLocalCandidates(probePc);
-                const hostWifiFp = extractWifiFingerprints(probePc.localDescription.sdp);
-                probePc.close();
+                const hostWifiFp = await probeLocalWifiFingerprint();
 
                 state.wifiPublicIp = hostWifiFp;
                 state.myName = nameInput;
                 state.isHost = true;
+                state.isPublicLobby = false;
                 state.roomCode = generateRoomCode();
                 state.players = [{
                     id: state.myId,
                     name: state.myName,
                     avatar: state.myAvatar,
                     isHost: true,
-                    ready: false
+                    score: 0,
+                    waitingForNextRound: false
                 }];
 
                 const user = authReadyPromise ? await authReadyPromise : null;
                 if (db && user) {
-                    // Gemini environment signaling
                     const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'gartic_rooms', state.roomCode);
                     await setDoc(roomDocRef, {
                         roomCode: state.roomCode,
@@ -701,7 +832,6 @@
                     });
                     listenForWifiJoiners();
                 } else if (typeof Peer !== 'undefined') {
-                    // External hosting (e.g., GitHub Pages) signaling with Same-Wi-Fi verification
                     await createPeerJsHost(hostWifiFp);
                 } else {
                     throw new Error('Signaling service unavailable.');
@@ -714,6 +844,85 @@
                 console.error(err);
                 setConnectingUI(false);
                 showToast('Could not create room. Please check your connection and try again.', 'error');
+            }
+        }
+
+        // --- PUBLIC LOBBY: AUTO-DISCOVER OR BECOME HOST FOR SAME WI-FI NETWORK ---
+        async function joinOrHostPublicLobby() {
+            const nameInput = document.getElementById('player-name').value.trim();
+            if (!nameInput) {
+                showToast('Please enter your nickname first!', 'warning');
+                return;
+            }
+
+            setConnectingUI(true, 'Scanning your Wi-Fi for Public Lobby...');
+            try {
+                const wifiFp = await probeLocalWifiFingerprint();
+                const publicRoomId = computeNetworkLobbyId(wifiFp);
+
+                state.wifiPublicIp = wifiFp;
+                state.myName = nameInput;
+                state.roomCode = publicRoomId;
+                state.isPublicLobby = true;
+
+                const user = authReadyPromise ? await authReadyPromise : null;
+                if (db && user) {
+                    const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'gartic_rooms', publicRoomId);
+                    const roomSnap = await getDoc(roomDocRef);
+                    if (roomSnap.exists() && (Date.now() - (roomSnap.data().createdAt || 0) < 3600000)) {
+                        // Try joining existing public host first
+                        state.isHost = false;
+                        const joined = await attemptFirestoreRoomJoin(publicRoomId, roomSnap.data(), true);
+                        if (joined) return;
+                    }
+                    // Become the Public Lobby Host for this Wi-Fi network
+                    state.isHost = true;
+                    state.players = [{
+                        id: state.myId,
+                        name: state.myName,
+                        avatar: state.myAvatar,
+                        isHost: true,
+                        score: 0,
+                        waitingForNextRound: false
+                    }];
+                    await setDoc(roomDocRef, {
+                        roomCode: publicRoomId,
+                        hostId: state.myId,
+                        isPublic: true,
+                        wifiFingerprint: wifiFp,
+                        createdAt: Date.now()
+                    });
+                    listenForWifiJoiners();
+                    setConnectingUI(false);
+                    enterLobby();
+                    startPublicLobbyAutoTimer();
+                    showToast('Opened the Public Wi-Fi Lobby! Anyone on your Wi-Fi can join with no code.', 'success');
+                } else if (typeof Peer !== 'undefined') {
+                    // Try connecting to existing PeerJS public host first; if none, become host
+                    const joinedPeer = await tryJoinPeerJsRoom(publicRoomId, wifiFp, true);
+                    if (!joinedPeer) {
+                        state.isHost = true;
+                        state.players = [{
+                            id: state.myId,
+                            name: state.myName,
+                            avatar: state.myAvatar,
+                            isHost: true,
+                            score: 0,
+                            waitingForNextRound: false
+                        }];
+                        await createPeerJsHost(wifiFp);
+                        setConnectingUI(false);
+                        enterLobby();
+                        startPublicLobbyAutoTimer();
+                        showToast('Opened the Public Wi-Fi Lobby! Anyone on your Wi-Fi can join with no code.', 'success');
+                    }
+                } else {
+                    throw new Error('Signaling service unavailable.');
+                }
+            } catch (err) {
+                console.error(err);
+                setConnectingUI(false);
+                showToast('Could not connect to Public Wi-Fi Lobby.', 'error');
             }
         }
 
@@ -848,6 +1057,7 @@
 
             state.myName = nameInput;
             state.isHost = false;
+            state.isPublicLobby = false;
             state.roomCode = roomCode;
 
             setConnectingUI(true, `Finding Wi-Fi room ${roomCode}...`);
@@ -872,104 +1082,7 @@
                     return;
                 }
 
-                const roomData = roomSnap.data();
-
-                // 2. Create WebRTC Offer & Verify Same Wi-Fi Fingerprint
-                setConnectingUI(true, 'Verifying same Wi-Fi & connecting...');
-                const pc = new RTCPeerConnection(RTC_CONFIG);
-                const channel = pc.createDataChannel('gartic-wifi-p2p', { ordered: true });
-
-                const offer = await pc.createOffer();
-                await pc.setLocalDescription(offer);
-                await gatherLocalCandidates(pc);
-
-                const joinerFp = extractWifiFingerprints(pc.localDescription.sdp);
-                const hostFp = roomData.wifiFingerprint;
-                if (!checkSameWifi(hostFp, joinerFp)) {
-                    pc.close();
-                    setConnectingUI(false);
-                    showToast('Different Wi-Fi network detected! Connect to the exact same Wi-Fi as the host.', 'error');
-                    return;
-                }
-
-                const filteredOffer = filterLocalWifiSdp(pc.localDescription);
-                const joinerDocRef = doc(db, 'artifacts', appId, 'public', 'data', `gartic_joiners_${roomCode}`, state.myId);
-                await setDoc(joinerDocRef, {
-                    joinerId: state.myId,
-                    offer: filteredOffer,
-                    createdAt: Date.now()
-                });
-
-                let connected = false;
-                const connectionTimeout = setTimeout(() => {
-                    if (!connected) {
-                        setConnectingUI(false);
-                        pc.close();
-                        deleteDoc(joinerDocRef).catch(() => {});
-                        showToast('Could not connect over local Wi-Fi. Make sure both devices are on the same Wi-Fi!', 'error');
-                    }
-                }, 12000);
-
-                channel.onopen = () => {
-                    connected = true;
-                    clearTimeout(connectionTimeout);
-                    setConnectingUI(false);
-
-                    state.hostConn = {
-                        open: true,
-                        send: (payload) => {
-                            if (channel.readyState === 'open') {
-                                channel.send(JSON.stringify(payload));
-                            }
-                        },
-                        close: () => {
-                            channel.close();
-                            pc.close();
-                        }
-                    };
-
-                    state.hostConn.send({
-                        type: 'JOIN_REQUEST',
-                        player: {
-                            id: state.myId,
-                            name: state.myName,
-                            avatar: state.myAvatar
-                        }
-                    });
-                };
-
-                channel.onmessage = (event) => {
-                    try {
-                        const data = JSON.parse(event.data);
-                        handleClientIncomingData(data);
-                    } catch (e) {
-                        console.error('Bad host message:', e);
-                    }
-                };
-
-                channel.onclose = () => {
-                    if (connected) {
-                        showToast('Host disconnected or closed the room.', 'error');
-                        resetToLanding();
-                    }
-                };
-
-                // 3. Listen for Host's WebRTC Answer
-                let answerApplied = false;
-                const unsub = onSnapshot(joinerDocRef, async (snap) => {
-                    if (!snap.exists() || answerApplied) return;
-                    const docData = snap.data();
-                    if (docData.answer) {
-                        answerApplied = true;
-                        try {
-                            await pc.setRemoteDescription(new RTCSessionDescription(docData.answer));
-                        } catch (err) {
-                            console.error('Error setting remote answer:', err);
-                        }
-                    }
-                });
-
-                state.unsubSignaling.push(unsub);
+                await attemptFirestoreRoomJoin(roomCode, roomSnap.data(), false);
             } catch (err) {
                 console.error(err);
                 setConnectingUI(false);
@@ -977,15 +1090,124 @@
             }
         }
 
-        async function joinPeerJsRoom(roomCode) {
-            const probePc = new RTCPeerConnection(RTC_CONFIG);
-            probePc.createDataChannel('probe');
-            const probeOffer = await probePc.createOffer();
-            await probePc.setLocalDescription(probeOffer);
-            await gatherLocalCandidates(probePc);
-            const joinerFp = extractWifiFingerprints(probePc.localDescription.sdp);
-            probePc.close();
+        function attemptFirestoreRoomJoin(roomCode, roomData, silentFail = false) {
+            return new Promise(async (resolve) => {
+                try {
+                    setConnectingUI(true, 'Verifying same Wi-Fi & connecting...');
+                    const pc = new RTCPeerConnection(RTC_CONFIG);
+                    const channel = pc.createDataChannel('gartic-wifi-p2p', { ordered: true });
 
+                    const offer = await pc.createOffer();
+                    await pc.setLocalDescription(offer);
+                    await gatherLocalCandidates(pc);
+
+                    const joinerFp = extractWifiFingerprints(pc.localDescription.sdp);
+                    const hostFp = roomData.wifiFingerprint;
+                    if (!checkSameWifi(hostFp, joinerFp)) {
+                        pc.close();
+                        if (!silentFail) {
+                            setConnectingUI(false);
+                            showToast('Different Wi-Fi network detected! Connect to the exact same Wi-Fi as the host.', 'error');
+                        }
+                        resolve(false);
+                        return;
+                    }
+
+                    const filteredOffer = filterLocalWifiSdp(pc.localDescription);
+                    const joinerDocId = `${state.myId}_${Date.now()}`;
+                    const joinerDocRef = doc(db, 'artifacts', appId, 'public', 'data', `gartic_joiners_${roomCode}`, joinerDocId);
+                    await setDoc(joinerDocRef, {
+                        joinerId: state.myId,
+                        offer: filteredOffer,
+                        createdAt: Date.now()
+                    });
+
+                    let connected = false;
+                    const connectionTimeout = setTimeout(() => {
+                        if (!connected) {
+                            pc.close();
+                            deleteDoc(joinerDocRef).catch(() => {});
+                            if (!silentFail) {
+                                setConnectingUI(false);
+                                showToast('Could not connect over local Wi-Fi. Make sure both devices are on the same Wi-Fi!', 'error');
+                            }
+                            resolve(false);
+                        }
+                    }, silentFail ? 4500 : 12000);
+
+                    channel.onopen = () => {
+                        connected = true;
+                        clearTimeout(connectionTimeout);
+                        setConnectingUI(false);
+
+                        state.hostConn = {
+                            open: true,
+                            send: (payload) => {
+                                if (channel.readyState === 'open') {
+                                    channel.send(JSON.stringify(payload));
+                                }
+                            },
+                            close: () => {
+                                channel.close();
+                                pc.close();
+                            }
+                        };
+
+                        state.hostConn.send({
+                            type: 'JOIN_REQUEST',
+                            player: {
+                                id: state.myId,
+                                name: state.myName,
+                                avatar: state.myAvatar
+                            }
+                        });
+                        resolve(true);
+                    };
+
+                    channel.onmessage = (event) => {
+                        try {
+                            const data = JSON.parse(event.data);
+                            handleClientIncomingData(data);
+                        } catch (e) {
+                            console.error('Bad host message:', e);
+                        }
+                    };
+
+                    channel.onclose = () => {
+                        if (connected) {
+                            showToast('Host disconnected or closed the room.', 'error');
+                            resetToLanding();
+                        }
+                    };
+
+                    let answerApplied = false;
+                    const unsub = onSnapshot(joinerDocRef, async (snap) => {
+                        if (!snap.exists() || answerApplied) return;
+                        const docData = snap.data();
+                        if (docData.answer) {
+                            answerApplied = true;
+                            try {
+                                await pc.setRemoteDescription(new RTCSessionDescription(docData.answer));
+                            } catch (err) {
+                                console.error('Error setting remote answer:', err);
+                            }
+                        }
+                    });
+
+                    state.unsubSignaling.push(unsub);
+                } catch (err) {
+                    console.error(err);
+                    resolve(false);
+                }
+            });
+        }
+
+        async function joinPeerJsRoom(roomCode) {
+            const joinerFp = await probeLocalWifiFingerprint();
+            await tryJoinPeerJsRoom(roomCode, joinerFp, false);
+        }
+
+        function tryJoinPeerJsRoom(roomCode, joinerFp, silentFail = false) {
             return new Promise((resolve) => {
                 const peer = new Peer(undefined, {
                     config: RTC_CONFIG,
@@ -997,18 +1219,22 @@
                 const timeout = setTimeout(() => {
                     if (!connected) {
                         peer.destroy();
-                        setConnectingUI(false);
-                        showToast(`Could not reach room "${roomCode}" on your Wi-Fi. Check the code and ensure both devices are on the same Wi-Fi!`, 'error');
-                        resolve();
+                        if (!silentFail) {
+                            setConnectingUI(false);
+                            showToast(`Could not reach room "${roomCode}" on your Wi-Fi. Check the code and ensure both devices are on the same Wi-Fi!`, 'error');
+                        }
+                        resolve(false);
                     }
-                }, 10000);
+                }, silentFail ? 4000 : 10000);
 
                 peer.on('error', () => {
                     clearTimeout(timeout);
                     peer.destroy();
-                    setConnectingUI(false);
-                    showToast(`Room "${roomCode}" not found on your Wi-Fi!`, 'error');
-                    resolve();
+                    if (!silentFail) {
+                        setConnectingUI(false);
+                        showToast(`Room "${roomCode}" not found on your Wi-Fi!`, 'error');
+                    }
+                    resolve(false);
                 });
 
                 peer.on('open', () => {
@@ -1036,7 +1262,7 @@
                                 avatar: state.myAvatar
                             }
                         });
-                        resolve();
+                        resolve(true);
                     });
 
                     conn.on('data', (data) => {
@@ -1085,26 +1311,37 @@
 
             switch (data.type) {
                 case 'JOIN_REQUEST': {
-                    if (state.phase !== 'LOBBY') {
-                        sendToPlayer(peerId, { type: 'ERROR', message: 'Game is already in progress!' });
-                        return;
-                    }
-                    if (state.players.length >= 12) {
+                    // No player limit in Public Lobby; 12 player cap in Private Room
+                    if (!state.isPublicLobby && state.players.length >= 12) {
                         sendToPlayer(peerId, { type: 'ERROR', message: 'Room is full (max 12 players)!' });
                         return;
                     }
+
+                    const isLateJoiner = state.phase !== 'LOBBY';
+                    const existing = state.players.find(p => p.id === peerId);
                     const newPlayer = {
                         id: peerId,
                         name: data.player.name.substring(0, 16),
                         avatar: data.player.avatar || '🦊',
                         isHost: false,
-                        ready: false
+                        score: existing ? existing.score : 0,
+                        waitingForNextRound: isLateJoiner
                     };
                     state.players = state.players.filter(p => p.id !== peerId);
                     state.players.push(newPlayer);
 
-                    syncLobbyState();
-                    showToast(`${newPlayer.avatar} ${newPlayer.name} joined over Wi-Fi!`, 'success');
+                    if (isLateJoiner) {
+                        // Put late joiner in spectator waiting screen until the next game starts
+                        sendToPlayer(peerId, {
+                            type: 'WAIT_FOR_NEXT_ROUND',
+                            roomCode: state.roomCode,
+                            isPublicLobby: state.isPublicLobby
+                        });
+                        showToast(`${newPlayer.avatar} ${newPlayer.name} joined and will play next round!`, 'info');
+                    } else {
+                        syncLobbyState();
+                        showToast(`${newPlayer.avatar} ${newPlayer.name} joined over Wi-Fi!`, 'success');
+                    }
                     break;
                 }
 
@@ -1112,6 +1349,14 @@
                     if (!state.roundSubmissions[peerId]) {
                         state.roundSubmissions[peerId] = data.content;
                         checkRoundCompletion();
+                    }
+                    break;
+                }
+
+                case 'SUBMIT_RATING': {
+                    if (state.phase === 'RATING' && typeof data.stars === 'number') {
+                        const stars = Math.max(1, Math.min(5, Math.round(data.stars)));
+                        state.currentVotes[peerId] = stars;
                     }
                     break;
                 }
@@ -1129,8 +1374,9 @@
 
             if (state.phase === 'LOBBY') {
                 syncLobbyState();
-            } else if (state.phase !== 'ALBUM') {
-                if (state.players.length < 2) {
+            } else if (state.phase !== 'ALBUM' && state.phase !== 'RATING') {
+                const activePlayers = getActiveRoundPlayers();
+                if (activePlayers.length < 2) {
                     showToast('Not enough players remaining. Returning to lobby.', 'error');
                     returnToLobbyHost();
                 } else {
@@ -1144,6 +1390,8 @@
             broadcast({
                 type: 'LOBBY_SYNC',
                 roomCode: state.roomCode,
+                isPublicLobby: state.isPublicLobby,
+                publicTimeLeft: state.publicTimeLeft,
                 players: state.players,
                 settings: state.settings
             });
@@ -1160,11 +1408,30 @@
                     break;
 
                 case 'LOBBY_SYNC':
+                    clearInterval(state.timerInterval);
                     state.phase = 'LOBBY';
                     state.roomCode = data.roomCode;
+                    state.isPublicLobby = !!data.isPublicLobby;
+                    if (typeof data.publicTimeLeft === 'number') {
+                        state.publicTimeLeft = data.publicTimeLeft;
+                    }
                     state.players = data.players;
                     state.settings = data.settings;
                     enterLobby();
+                    break;
+
+                case 'PUBLIC_COUNTDOWN_TICK':
+                    state.publicTimeLeft = data.timeLeft;
+                    updatePublicCountdownDisplay();
+                    break;
+
+                case 'WAIT_FOR_NEXT_ROUND':
+                    clearInterval(state.timerInterval);
+                    state.phase = 'WAITING_NEXT_ROUND';
+                    state.roomCode = data.roomCode;
+                    state.isPublicLobby = !!data.isPublicLobby;
+                    document.getElementById('waiting-room-label').textContent = state.isPublicLobby ? 'Public Wi-Fi Lobby' : `Room ${state.roomCode}`;
+                    showView('view-waiting-round');
                     break;
 
                 case 'START_ROUND':
@@ -1181,12 +1448,21 @@
                     updateSubmissionProgressUI(data.submittedCount, data.totalCount);
                     break;
 
+                case 'START_RATING_ITEM':
+                    clearInterval(state.timerInterval);
+                    state.phase = 'RATING';
+                    state.hasVotedCurrentDrawing = false;
+                    setupRatingUI(data);
+                    startRatingLocalTimer(data.duration || 10);
+                    break;
+
                 case 'GAME_OVER_ALBUM':
                     clearInterval(state.timerInterval);
                     state.phase = 'ALBUM';
                     state.books = data.books;
+                    if (data.players) state.players = data.players;
                     state.activeBookIndex = 0;
-                    enterAlbumView();
+                    enterAlbumView(data.autoReturnSeconds || 5);
                     break;
             }
         }
@@ -1194,9 +1470,45 @@
         // --- LOBBY LOGIC ---
         function enterLobby() {
             showView('view-lobby');
-            document.getElementById('lobby-room-code').textContent = state.roomCode;
-            document.getElementById('wifi-status-text').textContent = `Connected • Room ${state.roomCode}`;
+            document.getElementById('lobby-room-code').textContent = state.isPublicLobby ? 'PUBLIC' : state.roomCode;
+            document.getElementById('wifi-status-text').textContent = state.isPublicLobby
+                ? 'Connected • Public Wi-Fi Lobby'
+                : `Connected • Room ${state.roomCode}`;
             renderLobby();
+        }
+
+        function startPublicLobbyAutoTimer() {
+            clearInterval(state.publicCountdownInterval);
+            if (!state.isHost || !state.isPublicLobby) return;
+            state.publicTimeLeft = 30;
+            updatePublicCountdownDisplay();
+
+            state.publicCountdownInterval = setInterval(() => {
+                if (state.phase !== 'LOBBY' || !state.isPublicLobby) {
+                    clearInterval(state.publicCountdownInterval);
+                    return;
+                }
+                state.publicTimeLeft -= 1;
+                if (state.publicTimeLeft <= 0) {
+                    if (state.players.length >= 2) {
+                        clearInterval(state.publicCountdownInterval);
+                        startGameHost();
+                        return;
+                    } else {
+                        // Reset 30s countdown until at least 2 players are in the public lobby
+                        state.publicTimeLeft = 30;
+                    }
+                }
+                updatePublicCountdownDisplay();
+                broadcast({ type: 'PUBLIC_COUNTDOWN_TICK', timeLeft: state.publicTimeLeft });
+            }, 1000);
+        }
+
+        function updatePublicCountdownDisplay() {
+            const el = document.getElementById('lobby-public-countdown');
+            if (el) {
+                el.textContent = `${state.publicTimeLeft}s`;
+            }
         }
 
         function renderLobby() {
@@ -1207,7 +1519,31 @@
             const drawSelect = document.getElementById('setting-draw-time');
             const writeSelect = document.getElementById('setting-write-time');
 
-            countEl.textContent = `${state.players.length} / 12 Players`;
+            const typeBadge = document.getElementById('lobby-type-badge');
+            const headingEl = document.getElementById('lobby-heading');
+            const codeBox = document.getElementById('lobby-code-box');
+            const pubTimerBox = document.getElementById('lobby-public-timer-box');
+            const copyBtn = document.getElementById('btn-copy-code');
+
+            if (state.isPublicLobby) {
+                typeBadge.textContent = 'Public Wi-Fi Lobby • Unlimited';
+                typeBadge.className = 'px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-xs font-bold uppercase';
+                headingEl.textContent = 'Public Wi-Fi Lobby (Auto-Starts Every 30s)';
+                countEl.textContent = `${state.players.length} Players (No Limit)`;
+                codeBox.classList.add('hidden');
+                pubTimerBox.classList.remove('hidden');
+                copyBtn.classList.add('hidden');
+                updatePublicCountdownDisplay();
+            } else {
+                typeBadge.textContent = 'Private Wi-Fi Lobby';
+                typeBadge.className = 'px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 text-xs font-bold uppercase';
+                headingEl.textContent = 'Waiting for Friends on Wi-Fi...';
+                countEl.textContent = `${state.players.length} / 12 Players`;
+                codeBox.classList.remove('hidden');
+                pubTimerBox.classList.add('hidden');
+                copyBtn.classList.remove('hidden');
+            }
+
             grid.innerHTML = '';
 
             state.players.forEach(p => {
@@ -1225,7 +1561,7 @@
                                 ${isMe ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-200 text-indigo-800 uppercase">You</span>' : ''}
                             </div>
                             <div class="text-xs text-emerald-600 font-semibold flex items-center gap-1">
-                                <i class="fa-solid fa-wifi text-[10px]"></i> Local Wi-Fi
+                                <i class="fa-solid fa-star text-amber-400 text-[10px]"></i> ${p.score || 0} pts
                             </div>
                         </div>
                     </div>
@@ -1245,10 +1581,13 @@
                 startBtn.disabled = state.players.length < 2;
                 startBtn.innerHTML = state.players.length < 2
                     ? '<i class="fa-solid fa-user-plus"></i> Need 2+ Players'
-                    : '<i class="fa-solid fa-play"></i> START GAME';
+                    : (state.isPublicLobby ? '<i class="fa-solid fa-bolt"></i> START NOW' : '<i class="fa-solid fa-play"></i> START GAME');
             } else {
                 startBtn.classList.add('hidden');
                 guestMsg.classList.remove('hidden');
+                guestMsg.textContent = state.isPublicLobby
+                    ? `Auto-starting in ${state.publicTimeLeft}s (need 2+ players)...`
+                    : 'Waiting for host to start...';
                 drawSelect.disabled = true;
                 writeSelect.disabled = true;
             }
@@ -1256,6 +1595,7 @@
 
         function resetToLanding() {
             clearInterval(state.timerInterval);
+            clearInterval(state.publicCountdownInterval);
             cleanupSignalingListeners();
             if (state.isHost && state.roomCode && db) {
                 deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'gartic_rooms', state.roomCode)).catch(() => {});
@@ -1271,6 +1611,7 @@
             state.hostConn = null;
             state.players = [];
             state.isHost = false;
+            state.isPublicLobby = false;
             state.roomCode = '';
             state.phase = 'LOBBY';
 
@@ -1279,20 +1620,31 @@
         }
 
         // --- HOST: TELEPHONE GAME ENGINE ---
+        function getActiveRoundPlayers() {
+            return state.players.filter(p => !p.waitingForNextRound);
+        }
+
         function startGameHost() {
             if (!state.isHost || state.players.length < 2) return;
+            clearInterval(state.publicCountdownInterval);
+
+            // Unlock all players who were waiting for the next round
+            state.players.forEach(p => {
+                p.waitingForNextRound = false;
+            });
 
             state.settings.drawTime = parseInt(document.getElementById('setting-draw-time').value, 10);
             state.settings.writeTime = parseInt(document.getElementById('setting-write-time').value, 10);
 
-            state.books = state.players.map(p => ({
+            const activePlayers = getActiveRoundPlayers();
+            state.books = activePlayers.map(p => ({
                 ownerId: p.id,
                 ownerName: p.name,
                 ownerAvatar: p.avatar,
                 entries: []
             }));
 
-            state.totalRounds = state.players.length;
+            state.totalRounds = activePlayers.length;
             state.currentRound = 0;
 
             advanceToNextRoundHost();
@@ -1303,13 +1655,8 @@
             state.roundSubmissions = {};
 
             if (state.currentRound > state.totalRounds) {
-                state.phase = 'ALBUM';
-                const payload = {
-                    type: 'GAME_OVER_ALBUM',
-                    books: state.books
-                };
-                broadcast(payload);
-                handleClientIncomingData(payload);
+                // Collect all drawings from the books for the 10-second rating showcase!
+                startRatingPhaseHost();
                 return;
             }
 
@@ -1329,8 +1676,9 @@
 
             state.phase = roundPhase;
 
-            const n = state.players.length;
-            state.players.forEach((player, playerIdx) => {
+            const activePlayers = getActiveRoundPlayers();
+            const n = activePlayers.length;
+            activePlayers.forEach((player, playerIdx) => {
                 const bookIdx = (playerIdx + state.currentRound - 1) % n;
                 const targetBook = state.books[bookIdx];
                 const lastEntry = targetBook.entries[targetBook.entries.length - 1];
@@ -1358,15 +1706,16 @@
 
         function checkRoundCompletion() {
             if (!state.isHost) return;
-            const submittedCount = Object.keys(state.roundSubmissions).length;
-            const totalCount = state.players.length;
+            const activePlayers = getActiveRoundPlayers();
+            const submittedCount = activePlayers.filter(p => Boolean(state.roundSubmissions[p.id])).length;
+            const totalCount = activePlayers.length;
 
             const progressMsg = {
                 type: 'SUBMISSION_PROGRESS',
                 submittedCount,
                 totalCount
             };
-            broadcast(progressMsg);
+            activePlayers.forEach(p => sendToPlayer(p.id, progressMsg));
             updateSubmissionProgressUI(submittedCount, totalCount);
 
             if (submittedCount >= totalCount) {
@@ -1378,7 +1727,8 @@
 
         function forceCompleteMissingSubmissions() {
             if (!state.isHost) return;
-            state.players.forEach(p => {
+            const activePlayers = getActiveRoundPlayers();
+            activePlayers.forEach(p => {
                 if (!state.roundSubmissions[p.id]) {
                     if (state.phase === 'DRAW') {
                         state.roundSubmissions[p.id] = createBlankCanvasDataUrl();
@@ -1392,8 +1742,9 @@
         }
 
         function commitRoundSubmissionsToBooks() {
-            const n = state.players.length;
-            state.players.forEach((player, playerIdx) => {
+            const activePlayers = getActiveRoundPlayers();
+            const n = activePlayers.length;
+            activePlayers.forEach((player, playerIdx) => {
                 const bookIdx = (playerIdx + state.currentRound - 1) % n;
                 const content = state.roundSubmissions[player.id];
                 state.books[bookIdx].entries.push({
@@ -1406,17 +1757,138 @@
             });
         }
 
+        // --- HOST: 10-SECOND DRAWING RATING & 100*STARS SCORING PHASE ---
+        function startRatingPhaseHost() {
+            const queue = [];
+            state.books.forEach((book, bIdx) => {
+                book.entries.forEach((entry, eIdx) => {
+                    if (entry.type === 'DRAWING') {
+                        const prevPrompt = eIdx > 0 ? book.entries[eIdx - 1].content : 'Mystery Prompt';
+                        queue.push({
+                            bookIndex: bIdx,
+                            entryIndex: eIdx,
+                            authorId: entry.authorId,
+                            authorName: entry.authorName,
+                            authorAvatar: entry.authorAvatar,
+                            promptText: prevPrompt,
+                            imageData: entry.content
+                        });
+                    }
+                });
+            });
+
+            if (queue.length === 0) {
+                finishGameAndShowResultsHost();
+                return;
+            }
+
+            state.phase = 'RATING';
+            state.ratingQueue = queue;
+            state.currentRatingIndex = 0;
+            showNextRatingItemHost();
+        }
+
+        function showNextRatingItemHost() {
+            if (state.currentRatingIndex >= state.ratingQueue.length) {
+                finishGameAndShowResultsHost();
+                return;
+            }
+
+            state.currentVotes = {};
+            const item = state.ratingQueue[state.currentRatingIndex];
+            const payload = {
+                type: 'START_RATING_ITEM',
+                index: state.currentRatingIndex + 1,
+                total: state.ratingQueue.length,
+                authorId: item.authorId,
+                authorName: item.authorName,
+                authorAvatar: item.authorAvatar,
+                promptText: item.promptText,
+                imageData: item.imageData,
+                duration: 10
+            };
+
+            const activePlayers = getActiveRoundPlayers();
+            activePlayers.forEach(p => sendToPlayer(p.id, payload));
+
+            clearInterval(state.timerInterval);
+            let secondsLeft = 10;
+            state.timerInterval = setInterval(() => {
+                secondsLeft -= 1;
+                if (secondsLeft <= 0) {
+                    clearInterval(state.timerInterval);
+                    tallyCurrentDrawingVotesHost();
+                    state.currentRatingIndex += 1;
+                    showNextRatingItemHost();
+                }
+            }, 1000);
+        }
+
+        function tallyCurrentDrawingVotesHost() {
+            const item = state.ratingQueue[state.currentRatingIndex];
+            if (!item) return;
+
+            let totalStars = 0;
+            Object.entries(state.currentVotes).forEach(([voterId, stars]) => {
+                if (voterId !== item.authorId) {
+                    totalStars += stars;
+                }
+            });
+
+            const pointsEarned = totalStars * 100;
+            const artist = state.players.find(p => p.id === item.authorId);
+            if (artist) {
+                artist.score = (artist.score || 0) + pointsEarned;
+            }
+
+            const entry = state.books[item.bookIndex]?.entries[item.entryIndex];
+            if (entry) {
+                entry.starsEarned = totalStars;
+                entry.pointsEarned = pointsEarned;
+            }
+        }
+
+        function finishGameAndShowResultsHost() {
+            state.phase = 'ALBUM';
+            const payload = {
+                type: 'GAME_OVER_ALBUM',
+                books: state.books,
+                players: state.players,
+                autoReturnSeconds: 5
+            };
+            broadcast(payload);
+            handleClientIncomingData(payload);
+
+            // Automatically return everyone to the lobby 5 seconds after displaying results
+            clearInterval(state.timerInterval);
+            state.timerInterval = setTimeout(() => {
+                returnToLobbyHost();
+            }, 5000);
+        }
+
         function returnToLobbyHost() {
             if (!state.isHost) return;
             clearInterval(state.timerInterval);
+            clearTimeout(state.timerInterval);
             state.phase = 'LOBBY';
+            state.players.forEach(p => {
+                p.waitingForNextRound = false;
+            });
+            if (state.isPublicLobby) {
+                state.publicTimeLeft = 30;
+            }
             enterLobby();
             broadcast({
                 type: 'LOBBY_SYNC',
                 roomCode: state.roomCode,
+                isPublicLobby: state.isPublicLobby,
+                publicTimeLeft: state.publicTimeLeft,
                 players: state.players,
                 settings: state.settings
             });
+            if (state.isPublicLobby) {
+                startPublicLobbyAutoTimer();
+            }
         }
 
         // --- ROUND UI & TIMERS ---
@@ -1495,16 +1967,16 @@
             document.getElementById('draw-progress-count').textContent = `${submittedCount}/${totalCount}`;
         }
 
-        function submitTextTurn(isAuto = false) {
+        function submitTextTurn(isAutoTimeout = false) {
             if (state.hasSubmittedCurrentRound) return;
             const inputEl = document.getElementById('prompt-text-input');
-            let text = inputEl.value.trim();
+            let textVal = inputEl.value.trim();
 
-            if (!text) {
-                if (isAuto) {
-                    text = RANDOM_PROMPTS[Math.floor(Math.random() * RANDOM_PROMPTS.length)];
+            if (!textVal) {
+                if (isAutoTimeout) {
+                    textVal = RANDOM_PROMPTS[Math.floor(Math.random() * RANDOM_PROMPTS.length)];
                 } else {
-                    showToast('Please enter a prompt or guess first!', 'warning');
+                    showToast('Please write something before submitting!', 'warning');
                     return;
                 }
             }
@@ -1514,7 +1986,15 @@
             document.getElementById('btn-submit-text').disabled = true;
             document.getElementById('write-submitted-status').classList.remove('hidden');
 
-            sendSubmissionToHost(text);
+            if (state.isHost) {
+                state.roundSubmissions[state.myId] = textVal;
+                checkRoundCompletion();
+            } else if (state.hostConn && state.hostConn.open) {
+                state.hostConn.send({
+                    type: 'SUBMIT_TURN',
+                    content: textVal
+                });
+            }
         }
 
         function submitDrawingTurn() {
@@ -1523,20 +2003,85 @@
             document.getElementById('btn-submit-drawing').disabled = true;
             document.getElementById('draw-submitted-status').classList.remove('hidden');
 
-            const dataUrl = exportCompressedCanvas();
-            sendSubmissionToHost(dataUrl);
-        }
-
-        function sendSubmissionToHost(content) {
+            const imageDataUrl = exportCompressedCanvas();
             if (state.isHost) {
-                if (!state.roundSubmissions[state.myId]) {
-                    state.roundSubmissions[state.myId] = content;
-                    checkRoundCompletion();
-                }
+                state.roundSubmissions[state.myId] = imageDataUrl;
+                checkRoundCompletion();
             } else if (state.hostConn && state.hostConn.open) {
                 state.hostConn.send({
                     type: 'SUBMIT_TURN',
-                    content
+                    content: imageDataUrl
+                });
+            }
+        }
+
+        // --- DRAWING RATING UI & VOTING ---
+        function setupRatingUI(data) {
+            showView('view-rating');
+            document.getElementById('rating-progress-badge').textContent = `Drawing ${data.index} of ${data.total}`;
+            document.getElementById('rating-timer').textContent = data.duration || 10;
+            document.getElementById('rating-artist-title').textContent = `${data.authorAvatar} ${data.authorName} drew:`;
+            document.getElementById('rating-prompt-subtitle').textContent = `"${data.promptText}"`;
+            document.getElementById('rating-image-display').src = data.imageData;
+
+            const isMyDrawing = data.authorId === state.myId;
+            const starBtns = document.querySelectorAll('.star-rate-btn');
+            const statusMsg = document.getElementById('rating-status-msg');
+            const instructionText = document.getElementById('rating-instruction-text');
+
+            starBtns.forEach(btn => {
+                btn.classList.remove('text-amber-400', 'border-amber-400', 'bg-amber-50', 'scale-105');
+                btn.classList.add('text-slate-300', 'border-slate-200', 'bg-white');
+                btn.disabled = isMyDrawing;
+            });
+
+            if (isMyDrawing) {
+                instructionText.textContent = "This is your drawing! Everyone else is rating it...";
+                statusMsg.textContent = "You'll earn 100 points per star!";
+            } else {
+                instructionText.textContent = "Rate this drawing (1 to 5 Stars)";
+                statusMsg.textContent = "Tap a star to cast your vote!";
+            }
+        }
+
+        function startRatingLocalTimer(duration) {
+            clearInterval(state.timerInterval);
+            state.timeLeft = duration;
+            state.timerInterval = setInterval(() => {
+                state.timeLeft -= 1;
+                if (state.timeLeft < 0) state.timeLeft = 0;
+                document.getElementById('rating-timer').textContent = state.timeLeft;
+                if (state.timeLeft <= 0) {
+                    clearInterval(state.timerInterval);
+                }
+            }, 1000);
+        }
+
+        function castStarVote(stars) {
+            if (state.phase !== 'RATING') return;
+            const starBtns = document.querySelectorAll('.star-rate-btn');
+            if (starBtns[0]?.disabled) return;
+
+            state.hasVotedCurrentDrawing = true;
+            starBtns.forEach(btn => {
+                const val = parseInt(btn.dataset.stars, 10);
+                if (val <= stars) {
+                    btn.classList.remove('text-slate-300', 'border-slate-200', 'bg-white');
+                    btn.classList.add('text-amber-400', 'border-amber-400', 'bg-amber-50');
+                } else {
+                    btn.classList.remove('text-amber-400', 'border-amber-400', 'bg-amber-50');
+                    btn.classList.add('text-slate-300', 'border-slate-200', 'bg-white');
+                }
+            });
+
+            document.getElementById('rating-status-msg').textContent = `Voted ${stars} ★ (${stars * 100} pts to artist)!`;
+
+            if (state.isHost) {
+                state.currentVotes[state.myId] = stars;
+            } else if (state.hostConn && state.hostConn.open) {
+                state.hostConn.send({
+                    type: 'SUBMIT_RATING',
+                    stars
                 });
             }
         }
@@ -1547,8 +2092,23 @@
         let isDrawing = false;
         let currentColor = COLORS[0];
         let currentSize = 4;
-        let isEraser = false;
+        let currentTool = 'brush'; // 'brush' | 'eraser' | 'fill'
         let undoStack = [];
+
+        function setActiveDrawTool(tool) {
+            currentTool = tool;
+            const fillBtn = document.getElementById('tool-fill');
+            const eraserBtn = document.getElementById('tool-eraser');
+
+            [fillBtn, eraserBtn].forEach(b => b.classList.remove('ring-2', 'ring-indigo-600', 'bg-indigo-50'));
+
+            if (tool === 'fill') {
+                fillBtn.classList.add('ring-2', 'ring-indigo-600', 'bg-indigo-50');
+            } else if (tool === 'eraser') {
+                eraserBtn.classList.add('ring-2', 'ring-indigo-600', 'bg-indigo-50');
+                document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+            }
+        }
 
         function initCanvas() {
             canvas = document.getElementById('drawing-canvas');
@@ -1562,9 +2122,10 @@
                 btn.className = `color-swatch w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 border-white shadow ${idx === 0 ? 'active' : ''}`;
                 btn.style.backgroundColor = hex;
                 btn.addEventListener('click', () => {
-                    isEraser = false;
                     currentColor = hex;
-                    document.getElementById('tool-eraser').classList.remove('ring-2', 'ring-indigo-600', 'bg-indigo-50');
+                    if (currentTool === 'eraser') {
+                        setActiveDrawTool('brush');
+                    }
                     document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
                     btn.classList.add('active');
                 });
@@ -1574,6 +2135,9 @@
             document.querySelectorAll('.brush-size-btn').forEach(btn => {
                 btn.addEventListener('click', () => {
                     currentSize = parseInt(btn.dataset.size, 10);
+                    if (currentTool !== 'brush') {
+                        setActiveDrawTool('brush');
+                    }
                     document.querySelectorAll('.brush-size-btn').forEach(b => {
                         b.classList.remove('border-2', 'border-indigo-600');
                         b.classList.add('border', 'border-slate-300');
@@ -1583,15 +2147,12 @@
                 });
             });
 
-            document.getElementById('tool-eraser').addEventListener('click', (e) => {
-                isEraser = !isEraser;
-                const btn = e.currentTarget;
-                if (isEraser) {
-                    btn.classList.add('ring-2', 'ring-indigo-600', 'bg-indigo-50');
-                    document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
-                } else {
-                    btn.classList.remove('ring-2', 'ring-indigo-600', 'bg-indigo-50');
-                }
+            document.getElementById('tool-fill').addEventListener('click', () => {
+                setActiveDrawTool(currentTool === 'fill' ? 'brush' : 'fill');
+            });
+
+            document.getElementById('tool-eraser').addEventListener('click', () => {
+                setActiveDrawTool(currentTool === 'eraser' ? 'brush' : 'eraser');
             });
 
             document.getElementById('tool-undo').addEventListener('click', () => {
@@ -1665,16 +2226,86 @@
 
         function startStroke(e) {
             if (state.hasSubmittedCurrentRound) return;
-            isDrawing = true;
             const pos = getCanvasCoords(e);
+
+            if (currentTool === 'fill') {
+                floodFillCanvas(Math.floor(pos.x), Math.floor(pos.y), currentColor);
+                saveUndoSnapshot();
+                return;
+            }
+
+            isDrawing = true;
             ctx.beginPath();
             ctx.moveTo(pos.x, pos.y);
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
             ctx.lineWidth = currentSize;
-            ctx.strokeStyle = isEraser ? '#ffffff' : currentColor;
+            ctx.strokeStyle = currentTool === 'eraser' ? '#ffffff' : currentColor;
             ctx.lineTo(pos.x + 0.1, pos.y + 0.1);
             ctx.stroke();
+        }
+
+        function hexToRgb(hex) {
+            const clean = hex.replace('#', '');
+            return {
+                r: parseInt(clean.substring(0, 2), 16),
+                g: parseInt(clean.substring(2, 4), 16),
+                b: parseInt(clean.substring(4, 6), 16)
+            };
+        }
+
+        function floodFillCanvas(startX, startY, fillHex) {
+            const width = canvas.width;
+            const height = canvas.height;
+            if (startX < 0 || startX >= width || startY < 0 || startY >= height) return;
+
+            const imgData = ctx.getImageData(0, 0, width, height);
+            const data = imgData.data;
+            const targetRgb = hexToRgb(fillHex);
+
+            const startIdx = (startY * width + startX) * 4;
+            const startR = data[startIdx];
+            const startG = data[startIdx + 1];
+            const startB = data[startIdx + 2];
+
+            // Avoid infinite loop if clicking on the exact same color
+            if (Math.abs(startR - targetRgb.r) <= 5 &&
+                Math.abs(startG - targetRgb.g) <= 5 &&
+                Math.abs(startB - targetRgb.b) <= 5) {
+                return;
+            }
+
+            const tolerance = 32;
+            const visited = new Uint8Array(width * height);
+            const stack = [[startX, startY]];
+
+            while (stack.length > 0) {
+                const [x, y] = stack.pop();
+                if (x < 0 || x >= width || y < 0 || y >= height) continue;
+
+                const pixelPos = y * width + x;
+                if (visited[pixelPos]) continue;
+
+                const idx = pixelPos * 4;
+                const dr = Math.abs(data[idx] - startR);
+                const dg = Math.abs(data[idx + 1] - startG);
+                const db = Math.abs(data[idx + 2] - startB);
+
+                if (dr <= tolerance && dg <= tolerance && db <= tolerance) {
+                    visited[pixelPos] = 1;
+                    data[idx] = targetRgb.r;
+                    data[idx + 1] = targetRgb.g;
+                    data[idx + 2] = targetRgb.b;
+                    data[idx + 3] = 255;
+
+                    stack.push([x + 1, y]);
+                    stack.push([x - 1, y]);
+                    stack.push([x, y + 1]);
+                    stack.push([x, y - 1]);
+                }
+            }
+
+            ctx.putImageData(imgData, 0, 0);
         }
 
         function drawStroke(e) {
@@ -1713,14 +2344,45 @@
         }
 
         // --- ALBUM / RESULTS VIEW ---
-        function enterAlbumView() {
+        let albumReturnTimer = null;
+
+        function enterAlbumView(autoReturnSeconds = 5) {
             showView('view-album');
             const playAgainBtn = document.getElementById('btn-play-again');
+            const countdownBadge = document.getElementById('album-return-countdown-badge');
+
             if (state.isHost) {
                 playAgainBtn.classList.remove('hidden');
             } else {
                 playAgainBtn.classList.add('hidden');
             }
+
+            // Render Leaderboard Scores (100 * stars)
+            const scoresList = document.getElementById('album-scores-list');
+            scoresList.innerHTML = '';
+            const sortedPlayers = [...state.players].sort((a, b) => (b.score || 0) - (a.score || 0));
+            sortedPlayers.forEach((p, idx) => {
+                const pill = document.createElement('div');
+                pill.className = `px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border ${idx === 0 ? 'bg-amber-100 border-amber-300 text-amber-950' : 'bg-white border-slate-200 text-slate-700'}`;
+                pill.innerHTML = `<span>${idx === 0 ? '👑' : ''} ${p.avatar} ${escapeHtml(p.name)}:</span> <span class="text-indigo-700">${p.score || 0} pts</span>`;
+                scoresList.appendChild(pill);
+            });
+
+            // 5-second countdown before returning to lobby
+            clearInterval(albumReturnTimer);
+            let left = autoReturnSeconds;
+            countdownBadge.classList.remove('hidden');
+            countdownBadge.textContent = `Returning to lobby in ${left}s...`;
+            albumReturnTimer = setInterval(() => {
+                left -= 1;
+                if (left <= 0) {
+                    clearInterval(albumReturnTimer);
+                    countdownBadge.textContent = 'Returning to lobby...';
+                } else {
+                    countdownBadge.textContent = `Returning to lobby in ${left}s...`;
+                }
+            }, 1000);
+
             renderAlbumBook(0);
         }
 
@@ -1754,10 +2416,14 @@
 
                 let contentHtml = '';
                 if (entry.type === 'DRAWING') {
+                    const starsLabel = typeof entry.starsEarned === 'number'
+                        ? `<div class="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold"><i class="fa-solid fa-star text-amber-500"></i> ${entry.starsEarned} Stars (+${entry.pointsEarned || 0} pts)</div>`
+                        : '';
                     contentHtml = `
                         <div class="mt-3 bg-white p-2 rounded-xl border-2 border-slate-200 shadow-inner">
                             <img src="${entry.content}" alt="Drawing by ${escapeHtml(entry.authorName)}" class="max-h-72 w-auto rounded-lg">
                         </div>
+                        ${starsLabel}
                     `;
                 } else {
                     contentHtml = `
@@ -1797,6 +2463,7 @@
 
             document.getElementById('btn-create-room').addEventListener('click', createRoom);
             document.getElementById('btn-join-room').addEventListener('click', joinRoom);
+            document.getElementById('btn-join-public').addEventListener('click', joinOrHostPublicLobby);
             document.getElementById('room-code-input').addEventListener('keyup', (e) => {
                 if (e.key === 'Enter') joinRoom();
             });
@@ -1826,6 +2493,14 @@
 
             document.getElementById('btn-start-game').addEventListener('click', startGameHost);
             document.getElementById('btn-leave-lobby').addEventListener('click', resetToLanding);
+            document.getElementById('btn-leave-waiting').addEventListener('click', resetToLanding);
+
+            document.querySelectorAll('.star-rate-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const stars = parseInt(btn.dataset.stars, 10);
+                    castStarVote(stars);
+                });
+            });
 
             document.getElementById('btn-random-prompt').addEventListener('click', () => {
                 const randomIdea = RANDOM_PROMPTS[Math.floor(Math.random() * RANDOM_PROMPTS.length)];
