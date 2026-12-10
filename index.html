@@ -317,7 +317,13 @@
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 mt-3">
                 <!-- Left Toolbar: Colors -->
                 <div class="lg:col-span-2 flex lg:flex-col items-center justify-center gap-2 bg-slate-100 p-2.5 rounded-2xl border border-slate-200 flex-wrap">
-                    <div id="color-palette" class="grid grid-cols-7 lg:grid-cols-2 gap-2"></div>
+                    <div id="color-palette" class="grid grid-cols-8 sm:grid-cols-11 lg:grid-cols-3 gap-1.5"></div>
+                    <!-- Custom Color Wheel Picker -->
+                    <label id="custom-color-label" class="mt-1 lg:mt-2 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border-2 border-slate-300 hover:border-indigo-500 cursor-pointer shadow-sm transition w-full max-w-[110px]" title="Custom Color Wheel">
+                        <span id="custom-color-wheel-icon" class="w-5 h-5 rounded-full border border-slate-300 shrink-0" style="background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red);"></span>
+                        <span class="text-[11px] font-bold text-slate-700">Custom</span>
+                        <input type="color" id="custom-color-picker" value="#ff0080" class="sr-only">
+                    </label>
                 </div>
 
                 <!-- Center Canvas -->
@@ -582,8 +588,11 @@
         // --- GAME CONSTANTS & STATE ---
         const AVATARS = ['🦊', '🐸', '🐙', '🦄', '🐼', '🐯', '🦁', '🐨', '🐧', '🦖', '👽', '🤖', '🐶', '🐱', '🐵', '🦉'];
         const COLORS = [
-            '#0f172a', '#64748b', '#ef4444', '#f97316', '#f59e0b', '#eab308', '#84cc16',
-            '#22c55e', '#10b981', '#06b6d4', '#3b82f6', '#6366f1', '#a855f7', '#ec4899'
+            '#0f172a', '#475569', '#94a3b8', '#e2e8f0', '#ffffff', '#78350f', '#b45309',
+            '#d97706', '#f59e0b', '#facc15', '#fef08a', '#fed7aa', '#fca5a5', '#ef4444',
+            '#b91c1c', '#f97316', '#84cc16', '#22c55e', '#15803d', '#10b981', '#06b6d4',
+            '#38bdf8', '#3b82f6', '#1d4ed8', '#6366f1', '#8b5cf6', '#a855f7', '#d946ef',
+            '#ec4899', '#f43f5e'
         ];
         const RANDOM_PROMPTS = [
             "A T-Rex trying to make a bed",
@@ -2416,20 +2425,38 @@
             ctx = canvas.getContext('2d', { willReadFrequently: true });
 
             const paletteEl = document.getElementById('color-palette');
+            const customPicker = document.getElementById('custom-color-picker');
+            const customLabel = document.getElementById('custom-color-label');
+            const customWheelIcon = document.getElementById('custom-color-wheel-icon');
+
             COLORS.forEach((color, idx) => {
                 const btn = document.createElement('button');
                 btn.type = 'button';
-                btn.className = `color-swatch w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 border-white shadow ${idx === 0 ? 'active' : ''}`;
+                btn.className = `color-swatch w-6 h-6 sm:w-7 sm:h-7 rounded-full border-2 border-slate-300 shadow-sm ${idx === 0 ? 'active' : ''}`;
                 btn.style.backgroundColor = color;
                 btn.addEventListener('click', () => {
                     isEraser = false;
                     updateToolHighlights();
                     currentColor = color;
                     document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+                    if (customLabel) customLabel.classList.remove('border-indigo-600', 'ring-2', 'ring-indigo-300');
                     btn.classList.add('active');
                 });
                 paletteEl.appendChild(btn);
             });
+
+            if (customPicker) {
+                const applyCustomColor = (hex) => {
+                    isEraser = false;
+                    updateToolHighlights();
+                    currentColor = hex;
+                    document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+                    if (customWheelIcon) customWheelIcon.style.background = hex;
+                    if (customLabel) customLabel.classList.add('border-indigo-600', 'ring-2', 'ring-indigo-300');
+                };
+                customPicker.addEventListener('input', (e) => applyCustomColor(e.target.value));
+                customPicker.addEventListener('change', (e) => applyCustomColor(e.target.value));
+            }
 
             document.querySelectorAll('.brush-size-btn').forEach(btn => {
                 btn.addEventListener('click', () => {
