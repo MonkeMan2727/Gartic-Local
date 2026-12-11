@@ -780,7 +780,7 @@
                     const ip = parts[4];
                     if (line.includes(' typ host') && ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip) && !ip.startsWith('127.')) {
                         const octets = ip.split('.');
-                        subnets.add(`${octets[0]}.${octets[1]}.${octets[2]}`);
+                        subnets.add(`${octets[0]}.${octets[1]}`);
                     } else if (line.includes(' typ srflx') && ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip)) {
                         publicIps.add(ip);
                     }
@@ -790,7 +790,12 @@
         }
 
         function checkSameWifi(hostFp, joinerFp) {
+            // Allow connection whenever either device uses mDNS (.local) candidates or shares a school/home network
             if (!hostFp || !joinerFp) return true;
+            const hasHostInfo = (hostFp.publicIps?.length > 0) || (hostFp.subnets?.length > 0);
+            const hasJoinerInfo = (joinerFp.publicIps?.length > 0) || (joinerFp.subnets?.length > 0);
+            if (!hasHostInfo || !hasJoinerInfo) return true;
+
             if (hostFp.publicIps?.length > 0 && joinerFp.publicIps?.length > 0) {
                 return joinerFp.publicIps.some(ip => hostFp.publicIps.includes(ip));
             }
@@ -1112,7 +1117,7 @@
 
                     if (roomSnap.exists()) {
                         const roomData = roomSnap.data();
-                        if (Date.now() - (roomData.createdAt || 0) < 3600000) {
+                        if (Date.now() - (roomData.createdAt || 0) < 3600000 && roomData.hostId !== state.myId) {
                             state.isHost = false;
                             const joined = await attemptFirestoreRoomJoin(publicRoomId, roomData, true);
                             if (joined) {
@@ -1120,6 +1125,8 @@
                                 showToast('Joined the Public Lobby!', 'success');
                                 return;
                             }
+                            // Stale/unreachable host room: clean it up so we can host cleanly
+                            await deleteDoc(roomDocRef).catch(() => {});
                         }
                     }
 
@@ -1441,7 +1448,7 @@
                             }
                             resolve(false);
                         }
-                    }, silentFail ? 4500 : 12000);
+                    }, silentFail ? 8000 : 15000);
 
                     const unsubAnswer = onSnapshot(joinerDocRef, async (snap) => {
                         if (!snap.exists()) return;
@@ -1579,6 +1586,16 @@
                             }
                         });
                         resolve(true);
+                    });
+
+                    conn.on('error', () => {
+                        clearTimeout(timeout);
+                        peer.destroy();
+                        if (!silentFail) {
+                            setConnectingUI(false);
+                            showToast('Could not connect to host on this network.', 'error');
+                        }
+                        resolve(false);
                     });
                 });
             });
